@@ -373,7 +373,10 @@
   var rigEl = $('rig'), infoEl = $('infoPanel');
   function placeInfo() {
     var b = player.getBoundingClientRect(), w = infoEl.offsetWidth, gap = b.height * 1.7 / 14;
-    var left = b.right + gap + w > window.innerWidth && b.left - gap - w >= 0;
+    var area = $('stage').getBoundingClientRect();
+    var left = b.right + gap + w > area.right && b.left - gap - w >= area.left;
+    if ($('stage').classList.contains('display'))
+      infoEl.style.left = !left && b.right + gap + w > area.right ? (area.right - b.left - w) + 'px' : '';
     if (left !== rigEl.classList.contains('info-left')) rigEl.classList.toggle('info-left', left);
   }
 

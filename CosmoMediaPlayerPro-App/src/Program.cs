@@ -92,6 +92,16 @@ namespace CosmoPlayer
                 return;
             }
             if (form.IsHosted) Application.Run(new HostedContext(form));
+            else if (form.IsSpanning)
+            {
+                // A stopped wallpaper is invisible. Reopening its shortcut must not
+                // create another browser or another desktop input hook.
+                using (var instance = new System.Threading.Mutex(false, @"Local\CosmoPlayer.Span", out bool first))
+                {
+                    if (first) Application.Run(form);
+                    else form.Dispose();
+                }
+            }
             else Application.Run(form);
         }
     }
@@ -116,12 +126,14 @@ namespace CosmoPlayer
     /// two things a Wallpaper Engine web wallpaper cannot get or do on its own:
     /// real audio capture, and control of the system media session.
     ///   --window  run in a normal 1280x720 window instead of borderless full screen
+    ///   --span    stretch standalone full screen across the virtual desktop
     ///   --debug   enable DevTools and the remote debugging port 9555
     /// </summary>
-    internal sealed class MainForm : Form
+    internal sealed partial class MainForm : Form
     {
         private WebView2 web;
         private readonly bool windowed;
+        private readonly bool span;
         private readonly bool debug;
         private MediaBridge media;
         private AudioBridge audio;
@@ -149,6 +161,8 @@ namespace CosmoPlayer
             var sm = System.Text.RegularExpressions.Regex.Match(cmd, @"--stub\s+(\d+)");
             if (sm.Success) int.TryParse(sm.Groups[1].Value, out stubPid);
             Log.Write("start: [" + cmd + "] host=" + hostWindow);
+            span = !windowed && !IsHosted &&
+                Array.Exists(args, arg => string.Equals(arg, "--span", StringComparison.OrdinalIgnoreCase));
 
             Text = "Cosmo Media Player Pro";
             BackColor = Color.Black;
@@ -162,7 +176,7 @@ namespace CosmoPlayer
             {
                 FormBorderStyle = FormBorderStyle.None;
                 ShowInTaskbar = false;
-                Bounds = Screen.PrimaryScreen.Bounds;
+                Bounds = span ? new Rectangle(0, 0, 8, 8) : Screen.PrimaryScreen.Bounds;
                 // Until it is embedded, stay a tiny on-screen window: WebView2 fails to start
                 // ("invalid window handle") in a window parked outside every monitor.
                 if (hostWindow != IntPtr.Zero) Bounds = new Rectangle(0, 0, 8, 8);
@@ -177,9 +191,36 @@ namespace CosmoPlayer
             Controls.Add(web);
             Controls.Add(errorLabel);
 
+            if (span)
+            {
+                var menu = new ContextMenuStrip();
+                ConfigurePlayback(menu);
+                tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Text,
+                    ContextMenuStrip = menu, Visible = true };
+                Disposed += (s, e) => { tray.Dispose(); menu.Dispose(); };
+                Shown += (s, e) =>
+                {
+                    if (!DesktopLayer.Attach(Handle))
+                    {
+                        MessageBox.Show("Could not attach Cosmo behind the desktop icons. Restart Cosmo after Explorer is ready.");
+                        Close();
+                        return;
+                    }
+                    FormClosed += (sender, args2) => desktopInput?.Dispose();
+                    fitTimer = new Timer { Interval = 750 };
+                    fitTimer.Tick += async (sender, args2) =>
+                    {
+                        if (!DesktopLayer.Fit(Handle)) { Close(); return; }
+                        if (web?.CoreWebView2 != null) SendDisplays();
+                        await UpdatePlayback();
+                    };
+                    fitTimer.Start();
+                };
+            }
+
             Load += async (s, e) =>
             {
-                if (IsHosted) return;                    // hosted start-up is driven by HostedContext
+                if (IsHosted || span) return;            // hosted start-up is driven by HostedContext
                 try { await InitAsync(); Log.Write("ready"); }
                 catch (Exception ex) { ShowError(ex); }
             };
@@ -187,6 +228,39 @@ namespace CosmoPlayer
         }
 
         public bool IsHosted => hostWindow != IntPtr.Zero;
+        public bool IsSpanning => span;
+
+        protected override bool ShowWithoutActivation => span || base.ShowWithoutActivation;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                if (span) cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+                return cp;
+            }
+        }
+
+        private string lastDisplays;
+        private void SendDisplays()
+        {
+            if (!span) return;
+            var desktop = SystemInformation.VirtualScreen;
+            var displays = Array.ConvertAll(Screen.AllScreens, screen =>
+            {
+                var b = screen.Bounds;
+                return "{\"id\":" + Json.Str(screen.DeviceName) +
+                    ",\"primary\":" + (screen.Primary ? "true" : "false") +
+                    ",\"x\":" + (b.X - desktop.X) + ",\"y\":" + (b.Y - desktop.Y) +
+                    ",\"w\":" + b.Width + ",\"h\":" + b.Height + "}";
+            });
+            string layout = "{\"t\":\"displays\",\"w\":" + desktop.Width + ",\"h\":" + desktop.Height +
+                ",\"screens\":[" + string.Join(",", displays) + "]}";
+            if (layout == lastDisplays) return;
+            lastDisplays = layout;
+            Post(layout);
+        }
 
         private void ShowError(Exception ex)
         {
@@ -249,25 +323,27 @@ namespace CosmoPlayer
                 }
                 if (stubBeat == null) return;
                 if (stubBeat.WaitOne(0)) lastBeatAt = Environment.TickCount;
-                SetPaused(Environment.TickCount - lastBeatAt > 1500);
+                _ = SetPaused(Environment.TickCount - lastBeatAt > 1500);
             };
             fitTimer.Start();
 
             if (web.CoreWebView2 != null)
             {
-                desktopInput = new DesktopInput(hostWindow, (fx, fy, type) =>
-                {
-                    try
-                    {
-                        var inv = System.Globalization.CultureInfo.InvariantCulture;
-                        web.CoreWebView2?.ExecuteScriptAsync("window.__cosmoPointer&&window.__cosmoPointer(" +
-                            fx.ToString("0.#####", inv) + "," + fy.ToString("0.#####", inv) + ",'" + type + "')");
-                    }
-                    catch { /* page is going away */ }
-                });
+                desktopInput = new DesktopInput(hostWindow, SendPointer);
                 if (controlRects != null) desktopInput.SetControls(controlRects);
                 FormClosed += (s, e) => desktopInput?.Dispose();
             }
+        }
+
+        private void SendPointer(double fx, double fy, string type)
+        {
+            try
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                web.CoreWebView2?.ExecuteScriptAsync("window.__cosmoPointer&&window.__cosmoPointer(" +
+                    fx.ToString("0.#####", inv) + "," + fy.ToString("0.#####", inv) + ",'" + type + "')");
+            }
+            catch { /* page is going away */ }
         }
 
         private System.Threading.EventWaitHandle stubBeat;
@@ -292,7 +368,7 @@ namespace CosmoPlayer
         /// Paused: keep a still picture of the last frame on screen and switch the browser
         /// view off, so nothing is drawn and the GPU is left alone. Resumed: back to live.
         /// </summary>
-        private async void SetPaused(bool pause)
+        private async Task SetPaused(bool pause)
         {
             if (pause == isPaused) return;
             isPaused = pause;
@@ -314,11 +390,17 @@ namespace CosmoPlayer
                         }
                     }
                     catch (Exception ex) { Log.Write("pause snapshot: " + ex.Message); }
-                    if (isPaused) web.Visible = false;       // unless it was resumed meanwhile
+                    if (isPaused)
+                    {
+                        web.Visible = false;
+                        if (span) await web.CoreWebView2.TrySuspendAsync();
+                    }
                 }
                 else
                 {
+                    if (span) web.CoreWebView2.Resume();
                     web.Visible = true;
+                    ClearSnapshot();
                     if (audio != null) audio.Paused = false;
                     media?.Resync();
                 }
@@ -418,7 +500,10 @@ namespace CosmoPlayer
                 try { cmd = e.TryGetWebMessageAsString(); } catch { return; }
                 if (cmd == "ready")
                 {
+                    pageReady = true;
                     media?.Resync(); audio?.SendDevice();
+                    lastDisplays = null;
+                    SendDisplays();
                     Post("{\"t\":\"version\",\"v\":" + Json.Str(Application.ProductVersion) + "}");
                     return;
                 }
@@ -436,8 +521,11 @@ namespace CosmoPlayer
             };
             core.Navigate("https://cosmo.app/index.html");
 
-            media = new MediaBridge(Post);
-            media.Start();
+            if (media == null)
+            {
+                media = new MediaBridge(Post);
+                media.Start();
+            }
             audio = new AudioBridge(Post);
             audio.Start();
         }
@@ -478,7 +566,7 @@ namespace CosmoPlayer
         /// <summary>Sends one JSON message to the page (safe to call from any thread).</summary>
         private void Post(string json)
         {
-            if (IsDisposed || !IsHandleCreated) return;
+            if (IsDisposed || !IsHandleCreated || web == null || (span && isPaused)) return;
             try
             {
                 BeginInvoke((Action)(() =>
@@ -509,7 +597,7 @@ namespace CosmoPlayer
         }
     }
 
-    internal static class Native
+    internal static partial class Native
     {
         public const int GWL_STYLE = -16;
         public const long WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_POPUP = 0x80000000,

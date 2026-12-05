@@ -41,6 +41,11 @@ body {
 body.no-dust #dust { opacity: 0; }
 
 #stage { position: fixed; inset: 0; pointer-events: none; }
+#stage.display #clock, #stage.display #lyrics { position: absolute; }
+#stage.display .rig {
+  left: clamp(var(--half-w, 0px), calc(var(--px) * 1%), calc(100% - var(--half-w, 0px)));
+  top: clamp(calc(var(--half-h, 0px) + var(--u)), calc(var(--py) * 1%), calc(100% - var(--half-h, 0px) - var(--u)));
+}
 
 /* ───────── Player ───────── */
 .rig {

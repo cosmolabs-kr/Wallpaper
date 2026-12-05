@@ -19,6 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Reference Include="Accessibility" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2592.51" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.19041.1" />

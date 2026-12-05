@@ -354,7 +354,17 @@ window.Flow = (function () {
     gl.uniform1f(uni.uSat, opt(opts.sat, 1));
     gl.uniform1f(uni.uContrast, opt(opts.contrast, 1));
     gl.uniform1f(uni.uVig, opt(opts.vig, 0.22));
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    var live = window.cosmoLiveAreas;
+    if (!live) { gl.drawArrays(gl.TRIANGLES, 0, 3); return; }
+    // Preserve panoramic coordinates but shade only the running monitors.
+    gl.enable(gl.SCISSOR_TEST);
+    for (var i = 0; i < live.rects.length; i++) {
+      var r = live.rects[i], sx = canvas.width / live.w, sy = canvas.height / live.h;
+      var x = Math.floor(r[0] * sx), y = Math.floor((live.h - r[3]) * sy);
+      gl.scissor(x, y, Math.ceil(r[2] * sx) - x, Math.ceil((live.h - r[1]) * sy) - y);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.disable(gl.SCISSOR_TEST);
   }
 
   return {

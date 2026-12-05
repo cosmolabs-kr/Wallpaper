@@ -19,6 +19,7 @@ namespace CosmoPlayer
         private IntPtr hook;
         private int lastMoveTick;
         private bool inside, pressed;
+        public System.Drawing.Rectangle[] ActiveAreas;
         private POINT downAt;
         private bool swallowUp;
         private double[] controls = new double[0];      // x0,y0,x1,y1 ... as fractions of the wallpaper
@@ -96,6 +97,12 @@ namespace CosmoPlayer
             if (msg == 0x200) { report(fx, fy, "move"); return false; }
             if (msg == 0x201)
             {
+                // An icon wins even when it overlaps a player button.
+                if (OnIcon(pt))
+                {
+                    pressed = swallowUp = false;
+                    return false;
+                }
                 pressed = true; downAt = pt;
                 swallowUp = OnControl(fx, fy);
                 report(fx, fy, "down");
@@ -116,6 +123,7 @@ namespace CosmoPlayer
         private bool OverDesktop(POINT pt, out double fx, out double fy)
         {
             fx = fy = 0;
+            if (ActiveAreas != null && !Array.Exists(ActiveAreas, a => a.Contains(pt.X, pt.Y))) return false;
             IntPtr w = WindowFromPoint(pt);
             if (w == IntPtr.Zero) return false;
             if (w != host && !IsChild(host, w))
@@ -138,6 +146,27 @@ namespace CosmoPlayer
             fx = (pt.X - r.Left) / (double)width;
             fy = (pt.Y - r.Top) / (double)height;
             return fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1;
+        }
+
+        [DllImport("oleacc.dll")]
+        private static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid,
+            out Accessibility.IAccessible accessible);
+
+        private static bool OnIcon(POINT pt)
+        {
+            var window = WindowFromPoint(pt);
+            var cls = new StringBuilder(64);
+            GetClassNameW(window, cls, cls.Capacity);
+            if (cls.ToString() != "SysListView32") return false;
+            var iid = typeof(Accessibility.IAccessible).GUID;
+            try
+            {
+                if (AccessibleObjectFromWindow(window, 0xfffffffc /* OBJID_CLIENT */, ref iid, out var list) != 0)
+                    return true;
+                // CHILDID_SELF (0) is the empty list background.
+                return !Equals(list.accHitTest(pt.X, pt.Y), 0);
+            }
+            catch { return true; } // leave uncertain clicks to Explorer
         }
 
         public void Dispose()

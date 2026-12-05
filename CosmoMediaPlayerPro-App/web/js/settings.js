@@ -275,7 +275,12 @@ window.CosmoSettings = (function () {
   var saveTimer = 0;
   function saveSoon() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* ignore */ } }, 250);
+    saveTimer = setTimeout(function () {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(store));
+        if (displays) localStorage.setItem('cosmo.span.layouts', JSON.stringify(layouts));
+      } catch (e) { /* ignore */ }
+    }, 250);
   }
 
   function typed(k, v) {
@@ -286,7 +291,14 @@ window.CosmoSettings = (function () {
   }
   function same(k, a, b) { return String(typed(k, a)) === String(typed(k, b)); }
   /* The value in force: the panel's own, else Wallpaper Engine's, else the default. */
-  function eff(k) { return typed(k, k in store.ov ? store.ov[k] : (k in store.we ? store.we[k] : DEF[k].d)); }
+  function eff(k) {
+    if (selected && displayKeys.indexOf(k) >= 0) {
+      var saved = layouts[selected.id] || {};
+      if (k in saved) return typed(k, saved[k]);
+      if (!selected.primary || k !== 'playerscale') return DEF[k].d;
+    }
+    return typed(k, k in store.ov ? store.ov[k] : (k in store.we ? store.we[k] : DEF[k].d));
+  }
   function met(k) {
     var need = DEF[k].need;
     if (!need) return true;
@@ -300,6 +312,12 @@ window.CosmoSettings = (function () {
     var keys = [];
     pairs.forEach(function (pr) {
       var k = pr[0], v = typed(k, pr[1]);
+      if (selected && displayKeys.indexOf(k) >= 0) {
+        var layout = layouts[selected.id] || (layouts[selected.id] = {});
+        layout[k] = v;
+        keys.push(k);
+        return;
+      }
       var base = k in store.we ? store.we[k] : DEF[k].d;
       if (same(k, v, base)) delete store.ov[k]; else store.ov[k] = v;
       keys.push(k);
@@ -605,6 +623,7 @@ window.CosmoSettings = (function () {
       });
     }
     page.textContent = '';
+    if (t.id === 'player' && displays && displays.screens.length > 1) page.appendChild(displayRow());
     curRows().forEach(function (k) { page.appendChild(k.charAt(0) === '#' ? note(k.slice(1)) : row(k)); });
     page.classList.remove('swap');
     void page.offsetWidth;                                 // restart the short fade
@@ -624,7 +643,13 @@ window.CosmoSettings = (function () {
   /* "Reset everything" asks for a second click. */
   var armed = 0;
   function disarm() { clearTimeout(armed); armed = 0; resetAllEl.textContent = T.resetAll; resetAllEl.classList.remove('armed'); }
-  function resetKeys(keys) { setMany(keys.map(function (k) { return [k, DEF[k].d]; })); }
+  function resetKeys(keys) {
+    if (displays && keys.indexOf('playerx') >= 0 && keys.indexOf('bgstyle') >= 0) {
+      layouts = {};
+      chooseDisplay('');
+    }
+    setMany(keys.map(function (k) { return [k, DEF[k].d]; }));
+  }
 
   function build() {
     panel.textContent = '';
@@ -688,13 +713,14 @@ window.CosmoSettings = (function () {
   var isOpen = false, pointerIn = false, closedAt = -1e9;
   function place(instant) {
     var b = C.player.getBoundingClientRect(), W = panel.offsetWidth, H = panel.offsetHeight;
-    var m = W * 0.045, gap = W * 0.06, vw = window.innerWidth, vh = window.innerHeight;
+    var area = document.getElementById('stage').getBoundingClientRect();
+    var m = W * 0.045, gap = W * 0.06, vw = area.right, vh = area.bottom;
     var x = b.right + gap, left = false;
     if (x + W > vw - m) {
-      if (b.left - gap - W >= m) { x = b.left - gap - W; left = true; }
+      if (b.left - gap - W >= area.left + m) { x = b.left - gap - W; left = true; }
       else x = vw - W - m;
     }
-    var y = Math.max(m, Math.min(vh - H - m, b.top));
+    var y = Math.max(area.top + m, Math.min(vh - H - m, b.top));
     panel.classList.toggle('side-left', left);
     if (instant) panel.classList.add('no-move');
     panel.style.left = Math.round(x) + 'px';
@@ -735,6 +761,61 @@ window.CosmoSettings = (function () {
 
   build();
   body.appendChild(panel);
+  // Only standalone --span sends display geometry. Keep the background outside
+  // the stage and convert native pixels to fractions of the WebView viewport.
+  var displays, selected, preferred = '';
+  var layouts = {}, displayKeys = ['playerscale', 'playerx', 'playery'];
+  function chooseDisplay(id) {
+    preferred = id;
+    try { localStorage.setItem('cosmo.span.display', id); } catch (e) {}
+    fitDisplay();
+  }
+  function fitDisplay() {
+    var stage = document.getElementById('stage');
+    var screens = displays.screens;
+    selected = screens.find(function (s) { return s.id === preferred; }) ||
+      screens.find(function (s) { return s.primary; }) || screens[0];
+    var s = selected, w = s.w / displays.w, h = s.h / displays.h;
+    stage.style.left = 100 * s.x / displays.w + '%';
+    stage.style.top = 100 * s.y / displays.h + '%';
+    stage.style.width = 100 * w + '%';
+    stage.style.height = 100 * h + '%';
+    root.style.setProperty('--b', 'min(' + w + 'vw, ' + 1.7778 * h + 'vh)');
+    C.apply(props(displayKeys));
+    renderPage();
+    if (isOpen) place(true);
+  }
+  function displayRow() {
+    var r = el('div', 'st-row'), seg = el('div', 'st-seg');
+    r.appendChild(el('span', 'st-lab', { en: 'Display', ko: '화면', zh: '显示器' }[lang]));
+    seg.style.flexWrap = 'wrap';
+    displays.screens.forEach(function (s, i) {
+      var b = el('button', s === selected ? 'on' : '', (i + 1) + ' · ' + s.w + '×' + s.h);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(s === selected));
+      b.onclick = function () { chooseDisplay(s.id); };
+      seg.appendChild(b);
+    });
+    r.appendChild(seg);
+    return r;
+  }
+  if (APP) window.chrome.webview.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || data.t !== 'displays' || !data.screens.length || !data.w || !data.h) return;
+    if (!displays) {
+      try { preferred = localStorage.getItem('cosmo.span.display') || ''; } catch (e) {}
+      try { layouts = JSON.parse(localStorage.getItem('cosmo.span.layouts')) || {}; } catch (e) {}
+      var stage = document.getElementById('stage'), rig = document.getElementById('rig');
+      stage.classList.add('display');
+      ['clock', 'lyrics'].forEach(function (id) { stage.appendChild(document.getElementById(id)); });
+      new ResizeObserver(function () {
+        rig.style.setProperty('--half-w', rig.offsetWidth / 2 + 'px');
+        rig.style.setProperty('--half-h', rig.offsetHeight / 2 + 'px');
+      }).observe(rig);
+    }
+    displays = data;
+    fitDisplay();
+  });
   // The values chosen here earlier come back before Wallpaper Engine sends its own.
   // (The App Edition has nobody else to send values: every option is applied here.)
   if (APP) C.apply(props(Object.keys(DEF)));

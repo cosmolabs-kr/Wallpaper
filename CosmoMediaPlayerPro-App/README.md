@@ -72,6 +72,45 @@ dotnet build src -c Release
 
 Then put together the wallpaper folder: the contents of `src\bin\Release\net48`, the `web` folder, `project.json` and `preview.gif`.
 
+## Standalone mode on multiple monitors
+
+When launched directly, `CosmoPlayer.exe` fills the primary screen. To show one
+continuous scene across all displays, set Windows to **Extend** (Win + P), create
+a shortcut to the executable and append ` --span` after the closing quote in
+**Properties → Target**. In span mode, right-click Cosmo in the Windows
+notification area and choose **Exit Cosmo** to close it.
+
+The player, analyzer, settings, lyrics and clock use the primary display by
+default. Choose **Settings → Player → Display** to move them together.
+Player position and size are relative to that screen and saved separately
+for each display. The choice is remembered by
+Windows display name and falls back to the primary if unavailable.
+In span mode Cosmo attaches beneath Explorer's desktop icons. Icons take
+priority over player controls. If Explorer restarts, relaunch Cosmo.
+The desktop host is undocumented and may differ between Windows builds.
+If no suitable host is found, Cosmo exits instead of covering the icons.
+
+The scene covers the rectangle enclosing the displays, including monitors left
+of or above the primary one. Gaps and uneven edges can hide parts of the scene.
+Changing the display layout resizes the window. `--window` takes precedence.
+Launching without `--span` still opens a regular foreground window.
+When hosted, Wallpaper Engine controls the layout and playback rules.
+
+In span mode, right-click the notification icon to set separate rules for
+maximized and full-screen windows by monitor. By default, a maximized
+window freezes only its display. The shared browser stays active while any
+screen is running, with the background shader clipped to those screens.
+Recognized full-screen browsers and video players pause only their own monitor.
+This separate tray rule matches executable names, including Edge-hosted web
+apps, and also applies to browser games and F11. No titles or URLs are read.
+Other full-screen windows (including borderless games) stop the entire panorama,
+releasing WebView2 and audio capture. Small still images cover the reload
+and fade away on resume. If launched already stopped, there is no snapshot.
+Either rule can also pause all displays or keep running. Returning to the desktop
+automatically restores the scene. Brief focus changes are ignored.
+Rules are saved in `%LOCALAPPDATA%\CosmoPlayer\user\span-playback.txt`.
+These rules do not pause music in external players.
+
 ## Troubleshooting
 
 - **Black screen with a "could not start" message** – install the WebView2 Runtime (see Requirements).
