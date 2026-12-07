@@ -31,6 +31,26 @@ body.settings-open .gear-btn { opacity: 1; color: rgb(var(--glass)); background:
 body.settings-open .gear-btn svg { transform: rotate(90deg); }
 body.no-gear .gear-btn { display: none; }
 body.compact .gear-btn { top: calc(1 * var(--u)); right: calc(1.1 * var(--u)); }
+/* 独立的角落设置入口：播放器被隐藏时才可用，位置/大小与时钟同一套变量。 */
+#cornerGear {
+  --gx: 1;
+  --gy: 1;
+  --gs: 1;
+  position: fixed;
+  /* gx/gy 是 0..1 的设置值（默认 1 = 面板显示 100%），96%/95% 是落点基准。
+     不用时钟那套大边距（3.2b/4.6b），否则默认会偏高。 */
+  left: calc(96% * var(--gx));
+  top: calc(95% * var(--gy));
+  transform: translate(calc(-100% * var(--gx)), calc(-100% * var(--gy))) scale(var(--gs));
+  transform-origin: center;
+  z-index: 12;
+  opacity: 0;
+}
+#cornerGear.hover,
+body.gear-preview #cornerGear {
+  opacity: 1;
+  transform: translate(calc(-100% * var(--gx)), calc(-100% * var(--gy))) scale(calc(var(--gs) * 1.22));
+}
 /* The "i" moves one place to the left when the gear is there. */
 body:not(.no-gear) .info-btn { right: calc(2.85 * var(--u)); }
 body.compact:not(.no-gear) .info-btn { right: calc(2.6 * var(--u)); }
@@ -59,6 +79,8 @@ body.hide-date #clockDate { display: none; }
 #settings.side-left { transform: translateX(calc(1.6 * var(--s))); }
 #settings.open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s; }
 #settings.no-move { transition: none; }
+/* 拖动时走合成层：只改 transform，不重排，避免 left/top 引起的卡顿。 */
+#settings.dragging { transition: none; will-change: transform; }
 #settings button { font: inherit; color: inherit; border: 0; padding: 0; margin: 0; background: none; cursor: pointer; outline: none; }
 .st-glass {
   position: absolute;
@@ -80,7 +102,7 @@ body.hide-date #clockDate { display: none; }
   flex-direction: column;
   padding: calc(1.05 * var(--s)) calc(1.2 * var(--s)) calc(.8 * var(--s));
 }
-.st-head { display: flex; align-items: center; justify-content: space-between; height: calc(1.7 * var(--s)); padding-left: calc(.2 * var(--s)); }
+.st-head { display: flex; align-items: center; justify-content: space-between; height: calc(1.7 * var(--s)); padding-left: calc(.2 * var(--s)); cursor: move; }
 .st-title { font-size: calc(.9 * var(--s)); font-weight: 680; letter-spacing: .01em; }
 #settings .st-x { width: calc(1.7 * var(--s)); height: calc(1.7 * var(--s)); border-radius: 50%; display: grid; place-items: center; color: rgba(var(--fg), .65); transition: background-color .18s ease, color .18s ease; }
 .st-x svg { width: 62%; height: 62%; }
@@ -135,7 +157,8 @@ body.hide-date #clockDate { display: none; }
 #settings .st-subs button:hover, #settings .st-subs button.hover { color: rgb(var(--fg)); }
 #settings .st-subs button.on { background: rgba(var(--fg), .16); color: rgb(var(--fg)); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
 
-.st-page { flex: 1 1 auto; min-height: 0; overflow: hidden; padding-top: calc(.55 * var(--s)); }
+.st-page { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; padding-top: calc(.55 * var(--s)); }
+.st-page::-webkit-scrollbar { width: 0; height: 0; }
 .st-page.swap { animation: stIn .28s ease both; }
 @keyframes stIn { from { opacity: 0; transform: translateY(calc(.35 * var(--s))); } to { opacity: 1; transform: none; } }
 
@@ -192,7 +215,7 @@ body.hide-date #clockDate { display: none; }
 
 /* Accent swatches */
 .st-swatches { display: flex; gap: calc(.3 * var(--s)); }
-#settings .st-swatches button { width: calc(1.12 * var(--s)); height: calc(1.12 * var(--s)); border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); transition: transform .15s ease; }
+#settings .st-swatches button { width: calc(.98 * var(--s)); height: calc(.98 * var(--s)); border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); transition: transform .15s ease; }
 #settings .st-swatches button:hover, #settings .st-swatches button.hover { transform: scale(1.18); }
 #settings .st-swatches button.on { box-shadow: 0 0 0 2px rgb(var(--glass)), 0 0 0 calc(2px + .14 * var(--s)) rgb(var(--fg)); }
 

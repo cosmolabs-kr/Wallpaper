@@ -68,6 +68,14 @@ namespace CosmoPlayer
                         // the desktop underneath would also select icons or start a selection box.
                         if (Handle(msg, pt)) return new IntPtr(1);
                     }
+                    // 设置面板内容比面板高，需要滚轮。桌面本身没有滚动行为，所以只转发不拦截。
+                    // WH_MOUSE_LL 的 lParam 是 MSLLHOOKSTRUCT*，滚轮增量在偏移 8 的 mouseData 高字。
+                    if (msg == 0x20A)
+                    {
+                        var pt = (POINT)Marshal.PtrToStructure(lParam, typeof(POINT));
+                        int delta = (short)(Marshal.ReadInt32(lParam, 8) >> 16);
+                        if (OverDesktop(pt, out double wx, out double wy)) report(wx, wy, "wheel:" + delta);
+                    }
                 }
             }
             catch { /* never let a hook callback throw */ }

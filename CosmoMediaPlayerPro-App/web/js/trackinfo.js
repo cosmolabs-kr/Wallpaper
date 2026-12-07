@@ -7,13 +7,18 @@
 window.TrackInfo = (function () {
   'use strict';
 
+  // QQ Music genre codes (from its public API; 0 = unknown).
+  var QQ_GENRE = { 1: 'Pop', 3: 'Jazz', 12: 'Other', 20: 'Dance', 21: 'Easy Listening',
+    22: 'Electronica', 23: 'Folk', 31: 'New Age', 33: 'R&B', 34: 'Rap/Hip Hop',
+    36: 'Rock', 37: 'Soundtrack', 50: 'Alternative', 58: 'Singer Songwriter' };
+
   var enabled = true;
   var onInfo = function () {};
   var getDuration = function () { return 0; };
   var cache = {};
   var reqId = 0, timer = 0, jp = 0;
 
-  function jsonp(url, cbParam, cb) {
+  function jsonp(url, cbParam, cb, timeout) {
     var name = '__cosmoJp' + (++jp), done = false;
     var s = document.createElement('script');
     function finish(data) {
@@ -24,7 +29,9 @@ window.TrackInfo = (function () {
       if (s.parentNode) s.parentNode.removeChild(s);
       cb(data || null);
     }
-    var t = setTimeout(function () { finish(null); }, 8000);
+    // Short timeout: these are public catalogs and slow/offline networks used to
+    // leave the info icon spinning for tens of seconds. 3.5 s is plenty.
+    var t = setTimeout(function () { finish(null); }, timeout || 3500);
     window[name] = finish;
     s.onerror = function () { finish(null); };
     s.src = url + (url.indexOf('?') < 0 ? '?' : '&') + cbParam + '=' + name;
@@ -82,38 +89,56 @@ window.TrackInfo = (function () {
     return m ? m[1].toUpperCase() : 'US';
   }
 
+  /* Run several queries at once and hand back the first good hit. Racing them
+   * instead of chaining avoids stacking timeouts when a store is slow/unreachable. */
+  function race(queryList, pick, cb) {
+    var left = queryList.length, done = false;
+    if (!left) return cb(null);
+    queryList.forEach(function (q) {
+      q(function (data) {
+        if (done) return;
+        var hit = data && pick(data);
+        if (hit) { done = true; cb(hit); }
+        else if (--left === 0) cb(null);
+      });
+    });
+  }
+
   function itunes(title, artist, dur, cb) {
     var term = encodeURIComponent(cleanArtist(artist) + ' ' + strip(title));
     var stores = [country()];
     if (stores[0] !== 'US') stores.push('US');
-    (function next(i) {
-      if (i >= stores.length) return cb(null);
-      jsonp('https://itunes.apple.com/search?entity=song&limit=15&country=' + stores[i] + '&term=' + term, 'callback', function (d) {
-        var hit = d && choose(d.results, title, cleanArtist(artist), dur,
-          function (r) { return r.trackName; }, function (r) { return r.artistName; },
-          function (r) { return (r.trackTimeMillis || 0) / 1000; });
-        if (hit) return cb(hit);
-        next(i + 1);
-      });
-    })(0);
+    race(stores.map(function (store) {
+      return function (done) {
+        jsonp('https://itunes.apple.com/search?entity=song&limit=15&country=' + store + '&term=' + term, 'callback', done);
+      };
+    }), function (d) {
+      return choose(d.results, title, cleanArtist(artist), dur,
+        function (r) { return r.trackName; }, function (r) { return r.artistName; },
+        function (r) { return (r.trackTimeMillis || 0) / 1000; });
+    }, cb);
   }
 
   function deezer(title, artist, dur, cb) {
     var a = cleanArtist(artist), t = strip(title);
-    // The field search is precise but finds nothing for some names (an apostrophe, for
-    // one), so a plain search follows when it comes back empty.
+    // Both spellings race: the field search is precise but finds nothing for some
+    // names (an apostrophe, for one), while the plain search is a fallback.
     var queries = ['artist:"' + a + '" track:"' + t + '"', a + ' ' + t];
-    (function next(i) {
-      if (i >= queries.length) return cb(null);
-      jsonp('https://api.deezer.com/search?output=jsonp&limit=10&q=' + encodeURIComponent(queries[i]), 'callback', function (d) {
-        var hit = d && choose(d.data, title, a, dur,
-          function (r) { return r.title; }, function (r) { return r.artist && r.artist.name; },
-          function (r) { return r.duration || 0; });
-        if (!hit) return next(i + 1);
-        // Tempo and gain are only in the full track record.
-        jsonp('https://api.deezer.com/track/' + hit.id + '?output=jsonp', 'callback', function (tr) { cb(tr && !tr.error ? tr : null); });
-      });
-    })(0);
+    race(queries.map(function (q) {
+      return function (done) {
+        jsonp('https://api.deezer.com/search?output=jsonp&limit=10&q=' + encodeURIComponent(q), 'callback', done);
+      };
+    }), function (d) {
+      return choose(d.data, title, a, dur,
+        function (r) { return r.title; }, function (r) { return r.artist && r.artist.name; },
+        function (r) { return r.duration || 0; });
+    }, function (hit) {
+      if (!hit) return cb(null);
+      // Tempo and gain are only in the full track record.
+      jsonp('https://api.deezer.com/track/' + hit.id + '?output=jsonp', 'callback', function (tr) {
+        cb(tr && !tr.error ? tr : null);
+      }, 2500);
+    });
   }
 
   function lookup(title, artist, myReq, key) {
@@ -126,10 +151,17 @@ window.TrackInfo = (function () {
     var cut = title.indexOf(' - ');
     if (cut > 0) tries.push([title.slice(cut + 3), title.slice(0, cut)]);
 
+    // iTunes, Deezer and the Chinese catalogs (QQ Music) run in parallel. Each
+    // writes whatever it finds into the shared info object; the panel finishes
+    // when all are done (or timed out).
+    var branches = 3, shown = false;
+    function branchDone() { if (--branches <= 0 && !shown) { shown = true; finish(); } }
+    function showNow() { if (shown) return; shown = true; finish(); }
+
     function deezerFrom(list, i) {
-      if (i >= list.length) return finish();
+      if (i >= list.length) return branchDone();
       deezer(list[i][0], list[i][1], dur, function (d) {
-        if (myReq !== reqId) return;
+        if (myReq !== reqId) return branchDone();
         if (!d) return deezerFrom(list, i + 1);
         if (d.bpm > 0) set('bpm', d.bpm);
         if (typeof d.gain === 'number' && d.gain !== 0) set('gain', d.gain);
@@ -145,38 +177,93 @@ window.TrackInfo = (function () {
           return true;
         });
         if (feat.length) set('feat', feat.join(', '));
-        if (!d.album || !d.album.id) return finish();
+        if (!d.album || !d.album.id) {
+          if (shown && myReq === reqId) { cache[key] = info; onInfo(info, 'done'); }
+          return branchDone();
+        }
         // Label and release type live in the album record.
         jsonp('https://api.deezer.com/album/' + d.album.id + '?output=jsonp', 'callback', function (al) {
-          if (myReq !== reqId) return;
+          if (myReq !== reqId) return branchDone();
           if (al && !al.error) {
             set('label', al.label);
-            // Only when it is the same edition iTunes found (a single vs. the album).
             if (!info || !info.tracks || al.nb_tracks === info.tracks) set('type', al.record_type);
             if (!info || !info.genre) set('genre', al.genres && al.genres.data && al.genres.data[0] && al.genres.data[0].name);
             if (!info || !info.tracks) set('tracks', al.nb_tracks);
           }
-          finish();
-        });
+          // Deezer data (tempo/gain/label) may arrive after iTunes already showed
+          // the card; refresh the panel with the fuller record.
+          if (shown && myReq === reqId) { cache[key] = info; onInfo(info, 'done'); }
+          branchDone();
+        }, 2500);
       });
     }
     function itunesFrom(i) {
-      if (i >= tries.length) return deezerFrom(tries, 0);
+      if (i >= tries.length) return branchDone();
       itunes(tries[i][0], tries[i][1], dur, function (r) {
-        if (myReq !== reqId) return;
-        if (!r) return itunesFrom(i + 1);
-        if (r.artworkUrl100) set('cover', r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/1000x1000bb.'));
-        if (r.releaseDate) set('date', String(r.releaseDate).slice(0, 10));
-        set('genre', r.primaryGenreName);
-        set('album', r.collectionName);
-        if (r.trackNumber && r.trackCount) { set('track', r.trackNumber); set('tracks', r.trackCount); }
-        if (r.trackExplicitness === 'explicit') set('explicit', true);
-        // Ask Deezer with the reading that matched, using the catalog's own spelling.
-        deezerFrom([[r.trackName, r.artistName], tries[i]], 0);
+        if (myReq !== reqId) return branchDone();
+        if (r) {
+          if (r.artworkUrl100) set('cover', r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/1000x1000bb.'));
+          if (r.releaseDate) set('date', String(r.releaseDate).slice(0, 10));
+          set('genre', r.primaryGenreName);
+          set('album', r.collectionName);
+          if (r.trackNumber && r.trackCount) { set('track', r.trackNumber); set('tracks', r.trackCount); }
+          if (r.trackExplicitness === 'explicit') set('explicit', true);
+          // Show what iTunes found immediately (cover + basics); Deezer may still
+          // add tempo/gain afterwards via a second onInfo call.
+          if (info) showNow();
+        }
+        branchDone();
+      });
+    }
+    /* QQ Music: reachable in mainland China where Deezer is not. Search for the
+     * songmid, then read detail for release date, genre, label, BPM, ReplayGain. */
+    function cnFrom(list, i) {
+      if (i >= list.length || typeof window.cosmoFetch !== 'function') return branchDone();
+      var q = encodeURIComponent(list[i][0] + ' ' + list[i][1]);
+      window.cosmoFetch('https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=' + q + '&format=json&n=20&p=1', function (body) {
+        if (myReq !== reqId) return branchDone();
+        var d = null;
+        try { d = JSON.parse(body); } catch (e) { return cnFrom(list, i + 1); }
+        var songs = (d && d.data && d.data.song && d.data.song.list) || [];
+        var want = norm(strip(list[i][0])), who = norm(cleanArtist(list[i][1]));
+        var pick = null, best = -1e9;
+        songs.forEach(function (s) {
+          var n = norm(strip(s.songname || s.name || ''));
+          var score = 0;
+          if (n === want) score = 100;
+          else if (n.indexOf(want) >= 0 || want.indexOf(n) >= 0) score = 30;
+          else return;
+          if (who && norm((s.singer || []).map(function (a) { return a.name || ''; }).join(' ')).indexOf(who) >= 0) score += 60;
+          if (score > best) { best = score; pick = s; }
+        });
+        if (!pick || !pick.songmid || best < 90) return cnFrom(list, i + 1);
+        window.cosmoFetch('https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songmid=' +
+          encodeURIComponent(pick.songmid) + '&format=json', function (b2) {
+          if (myReq !== reqId) return branchDone();
+          var dd = null;
+          try { dd = JSON.parse(b2); } catch (e) { return branchDone(); }
+          var s = dd && dd.data && dd.data[0];
+          if (!s) return branchDone();
+          if (s.time_public) set('date', String(s.time_public).slice(0, 10));
+          // QQ returns genre as a numeric code, not text. Map it (0 = unknown).
+          var g = QQ_GENRE[Number(s.genre)];
+          if (g) set('genre', g);
+          // label is a numeric ID with no public name mapping here: skip it rather
+          // than showing a meaningless number.
+          if (s.album && s.album.name) set('album', s.album.name);
+          if (s.index_album && s.album && s.album.size) { set('track', s.index_album); set('tracks', s.album.size); }
+          if (Number(s.bpm) > 0) set('bpm', Number(s.bpm));
+          if (s.volume && typeof s.volume.gain === 'number') set('gain', s.volume.gain);
+          if (info) { cache[key] = info; onInfo(info, 'done'); }
+          branchDone();
+        });
       });
     }
     function finish() { cache[key] = info; onInfo(info, 'done'); }
+    // All branches start together; domestic QQ usually answers first.
     itunesFrom(0);
+    deezerFrom(tries, 0);
+    cnFrom(tries, 0);
   }
 
   /* onInfo(info, state): state is 'loading', 'done' (info null = not found), 'off' or 'idle'. */

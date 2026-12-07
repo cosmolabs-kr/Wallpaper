@@ -46,6 +46,7 @@
     mood: 'auto', intensity: 1, speed: 1, react: 1, mouse: false,
     particles: true, clock24: true, fps: 0, autogain: true, idleDark: true,
     trackInfo: true, hdCover: true,
+    lyricsCustom: false, lyricsSung: null, lyricsUnsung: null,
     // Background look (in-page settings panel)
     bgStyle: 'silk', bgScale: 1, bgAngle: 0, bright: 1, sat: 1, contrast: 1, vig: 0.22,
     bgPalette: 'album', bgHue: 220, dustAmount: 1, dustSpeed: 1, glassA: 1, fpsCap: 0
@@ -120,6 +121,27 @@
     // A fixed accent chosen by the user replaces the one taken from the album.
     if (settings.accent) best = settings.accent;
     root.style.setProperty('--accent', rgbStr(best || fg));
+    // Lyrics: two independent colors for the sung and unsung parts.
+    // Custom swatches win when the switch is on; otherwise both follow the
+    // album palette (sung = readable accent, unsung = dimmed foreground).
+    var lyricBoost = light ? 0.16 : (settings.bgImage ? 0.5 : 0.26);
+    var autoSung = best ? P.mix(best, light ? [0, 0, 0] : [255, 255, 255], lyricBoost) : fg;
+    var autoUnsung = P.mix(autoSung, p.bg, 0.52);
+    // The in-page swatch already holds the final "r g b" value: preset clicks
+    // store the swatch directly, and hue-slider drags rewrite it via hslString.
+    // This also preserves pure black / white / grey, which have no hue.
+    function lyricColor(raw, fallback) {
+      if (!settings.lyricsCustom) return fallback;
+      var c = String(raw || '').split(/\s+/).map(Number);
+      return c.length >= 3 && c.every(isFinite)
+        ? [c[0] * 255, c[1] * 255, c[2] * 255] : fallback;
+    }
+    var sung = lyricColor(settings.lyricsSung, autoSung);
+    var unsung = lyricColor(settings.lyricsUnsung, autoUnsung);
+    // Set on the element itself: #lyrics defines its own defaults, which would
+    // otherwise shadow values inherited from :root.
+    $('lyrics').style.setProperty('--lyric-sung', rgbStr(sung));
+    $('lyrics').style.setProperty('--lyric-unsung', rgbStr(unsung));
     root.style.setProperty('--glass', light ? '255, 255, 255' : '16, 17, 21');
     root.style.setProperty('--glass-a', String(Math.min(0.96, (light ? 0.46 : 0.42) * settings.glassA)));
     root.style.setProperty('--edge-a', light ? '.6' : '.14');
@@ -132,7 +154,7 @@
   }
 
   /* ───────── Media state ───────── */
-  var media = { title: '', artist: '', album: '', playing: false, pos: 0, dur: 0, stamp: 0, thumb: '' };
+  var media = { title: '', artist: '', album: '', playing: false, pos: 0, dur: 0, stamp: 0, thumb: '', fallbackDur: 0 };
   var titleEl = $('title'), artistEl = $('artist'), albumEl = $('album'), metaEl = $('meta');
   var statusEl = $('statusText');
   var coverA = $('coverA'), coverB = $('coverB'), coverFront = null;
@@ -147,6 +169,8 @@
     // Mirrored on <body> for things outside the player (lyrics) that follow the hide options.
     body.classList.toggle('media-idle', !has);
     body.classList.toggle('media-paused', has && !media.playing);
+    // 卡片重新出现时，右下角齿轮必须立刻熄灭（它只在卡片隐藏时可用）。
+    if (cornerGear && !cornerGearEnabled()) cornerGear.classList.remove('hover');
     statusEl.textContent = !has ? T.idle : (media.playing ? T.playing : T.paused);
   }
 
@@ -197,17 +221,30 @@
       artist = artist.slice(0, -album.length).replace(/[\s—-]+$/, '') || artist;
     }
     var changed = title !== media.title || artist !== media.artist || album !== media.album;
-    if (title !== media.title) {
-      media.pos = 0; media.dur = 0; media.stamp = performance.now();
+    var titleChanged = title !== media.title;
+    // Publish the new title BEFORE starting async lookups: their callbacks check
+    // `myTitle !== media.title` to discard stale results. Setting it afterwards
+    // made every callback look stale and silently drop the cover / duration.
+    media.title = title; media.artist = artist; media.album = album;
+    if (titleChanged) {
+      media.pos = 0; media.dur = 0; media.fallbackDur = 0; media.stamp = performance.now();
+      if (title && !PREVIEW) lookupCatalogDuration(title, artist, title);
       // Some players do not send the new cover with the new title. If none has come
       // 3 s later, the catalog cover (when found) stands in for it.
       media.titleAt = performance.now();
       media.hdShown = false;
       setTimeout(maybeHd, 3100);
+      // Player thumbnails are often tiny (108x108). Ask the catalogs for a 1000px
+      // cover as a fallback when the music catalogs have no match.
+      // Cover comes from SMTC only (TaskbarLyrics behavior). Online cover search
+      // used to overwrite the correct SMTC art with another track's, so it is off.
+      // Deezer is unreachable in CN; QQ Music supplies ReplayGain gain / BPM.
+      if (title && !PREVIEW) lookupQQAudioInfo(title, artist, title);
       if (!PREVIEW) window.Analyzer.resetTempo();
     }
-    media.title = title; media.artist = artist; media.album = album;
-    window.Lyrics.setTrack(title, artist);
+    // inflink-rs publishes the NetEase song id in SMTC Genres (NCM-{id});
+    // the host reads it into e.songId so we can look up the exact lyric.
+    window.Lyrics.setTrack(title, artist, (e.songId || '').trim(), (e.app || '').trim());
     if (changed && !PREVIEW) window.TrackInfo.setTrack(title, artist);
     if (changed) renderMeta();
     renderStatus();
@@ -246,15 +283,20 @@
     var stale = media.titleAt && (media.thumbAt || 0) < media.titleAt && performance.now() - media.titleAt > 3000;
     if (!settings.hdCover || !info || !info.cover || !(media.lowres || stale) || media.hdShown || !media.thumb) return;
     media.hdShown = true;
-    showCover(info.cover, media.thumb, true, info);
+    showCover(info.cover, media.thumb, true, info, media.title);
   }
 
-  function showCover(src, token, isHd, info) {
+  function showCover(src, token, isHd, info, forTitle) {
     var img = new Image();
-    if (/^https?:/i.test(src)) img.crossOrigin = 'anonymous'; // keeps the canvas readable for the palette
+    // CORS keeps the canvas readable for the palette, but some CDNs (QQ Music)
+    // serve images without CORS headers — loading them anonymously would fail.
+    // Set crossOrigin only for hosts known to allow it.
+    if (/^https?:/i.test(src) && /mzstatic\.com|music\.126\.net/.test(src)) img.crossOrigin = 'anonymous';
     img.onload = function () {
       if (media.thumb !== token) return; // superseded by a newer cover
-      if (isHd && media.info !== info) return;
+      // Check the track title, not the info object: onInfo() replaces media.info
+      // while the HD image is loading, which used to silently discard the cover.
+      if (isHd && forTitle && media.title !== forTitle) return;
       if (!isHd) {
         var short = Math.min(img.naturalWidth, img.naturalHeight);
         var r0 = img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
@@ -280,9 +322,21 @@
       player.classList.add('has-art');
       rawPalette = P.extract(img);
       applyPalette(false);
-      if (!isHd) maybeHd();
+      if (!isHd) {
+        maybeHd();
+        // A small thumbnail with no HD source yet: retry the catalog lookup.
+        // The first attempt may have run before the player published a cover.
+        if (media.lowres && !(media.info && media.info.cover) && media.title && !PREVIEW) {
+          // (online cover search disabled: SMTC art is authoritative)
+        }
+      }
     };
-    img.onerror = function () { if (!isHd && media.thumb === token) { media.thumb = ''; } };
+    img.onerror = function () {
+      if (!isHd && media.thumb === token) { media.thumb = ''; return; }
+      // A HD CDN URL can fail transiently. Allow the lookup to try again on the
+      // next track event instead of leaving the tiny thumbnail stuck forever.
+      if (isHd) media.hdShown = false;
+    };
     img.src = src;
   }
 
@@ -322,6 +376,14 @@
   }
 
   function onTrackInfo(info, state) {
+    // Keep values supplied by the fallback lookups: the catalogs often return
+    // track details without artwork / ReplayGain and would otherwise wipe them.
+    var prev = media.info;
+    if (info) {
+      if (!info.cover && prev && prev.cover) info.cover = prev.cover;
+      if (info.gain === undefined && prev && prev.gain !== undefined) info.gain = prev.gain;
+      if (!info.bpm && prev && prev.bpm) info.bpm = prev.bpm;
+    }
     media.info = info;
     media.infoState = state;
     renderInfoPanel();
@@ -338,7 +400,7 @@
   /* The panel opens on whichever side of the card has room for it (right first). */
   /* The "i" button, with a little extra room around it so it is easy to hit. It counts only
      while it is showing (there is something to open). */
-  var infoBtn = $('infoBtn'), gearBtn = $('gearBtn');
+  var infoBtn = $('infoBtn'), gearBtn = $('gearBtn'), cornerGear = $('cornerGear');
   function overBtn(el, e, padK) {
     var b = el.getBoundingClientRect(), pad = b.width * padK;
     return e.clientX >= b.left - pad && e.clientX <= b.right + pad && e.clientY >= b.top - pad && e.clientY <= b.bottom + pad;
@@ -353,6 +415,15 @@
     return true;
   }
   function overGearBtn(e) { return gearUsable() && overBtn(gearBtn, e, 0.22); }
+  /* The corner gear is a fallback for a hidden card only. While the player is visible its
+     own gear already opens settings, so the corner one stays inert (no hover, no click). */
+  function cornerGearEnabled() {
+    if (PREVIEW || DIRECTOR || body.classList.contains('no-gear')) return false;
+    var hidden = body.classList.contains('hide-idle') && !media.title;
+    if (body.classList.contains('hide-paused') && media.title && !media.playing) hidden = true;
+    return hidden;
+  }
+  function overCornerGear(e) { return cornerGearEnabled() && overBtn(cornerGear, e, 0.22); }
   function panel() { return window.CosmoSettings; }
   // The stage ignores the pointer, so :hover never fires: the hover look is set from here.
   window.addEventListener('mousemove', function (e) {
@@ -360,12 +431,16 @@
     if (over !== infoBtn.classList.contains('hover')) infoBtn.classList.toggle('hover', over);
     var overG = overGearBtn(e);
     if (overG !== gearBtn.classList.contains('hover')) gearBtn.classList.toggle('hover', overG);
+    var overC = overCornerGear(e);
+    if (overC !== cornerGear.classList.contains('hover')) cornerGear.classList.toggle('hover', overC);
     // The buttons stay faint until the pointer is on the card.
     var near = inPlayer(e);
     if (near !== player.classList.contains('pointed')) player.classList.toggle('pointed', near);
   });
   document.addEventListener('mouseleave', function () {
-    infoBtn.classList.remove('hover'); gearBtn.classList.remove('hover'); player.classList.remove('pointed');
+    infoBtn.classList.remove('hover'); gearBtn.classList.remove('hover');
+    if (cornerGear) cornerGear.classList.remove('hover');
+    player.classList.remove('pointed');
   });
 
   var rigEl = $('rig'), infoEl = $('infoPanel');
@@ -383,7 +458,7 @@
     var sp = panel();
     if (sp && sp.owns(e)) return;                          // a click inside the settings panel is the panel's
     // The gear opens and closes the settings; they and the track info never show together.
-    if (sp && overGearBtn(e)) {
+    if (sp && (overGearBtn(e) || overCornerGear(e))) {
       body.classList.remove('info-open');
       sp.toggle();
       return;
@@ -411,9 +486,183 @@
 
   function onTimeline(e) {
     if (!e) return;
-    media.pos = Number(e.position) || 0;
-    media.dur = Number(e.duration) || 0;
-    media.stamp = performance.now();
+    var p = Number(e.position) || 0, d = Number(e.duration) || 0;
+    // NetEase can report (position 0, duration 0) every second even while
+    // playing. Applying it would reset the local clock each time, so the bar
+    // flickers between 0 and 1. Ignore that useless pair and keep counting up.
+    if (d > 0 || p > 0.5) {
+      media.pos = p;
+      media.stamp = performance.now();
+    }
+    if (d > 0) media.dur = d;
+  }
+
+  /* A few players publish the position but no EndTime. Fall back to the catalog or
+   * to the last synced lyric line so the progress bar can still be drawn. */
+  function normSimple(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }
+  var durSeq = 0;
+  function lookupCatalogDuration(title, artist, myTitle) {
+    var name = '__cosmoDur' + (++durSeq), done = false;
+    var s = document.createElement('script');
+    function finish(d) {
+      if (done) return;
+      done = true;
+      clearTimeout(t);
+      try { delete window[name]; } catch (e) { window[name] = undefined; }
+      if (s.parentNode) s.parentNode.removeChild(s);
+      if (myTitle !== media.title) return;        // the user already skipped away
+      var want = normSimple(title), who = normSimple(artist);
+      ((d && d.results) || []).forEach(function (r) {
+        if (media.fallbackDur > 0) return;
+        var n = normSimple(r.trackName || '');
+        if (n && (n === want || n.indexOf(want) >= 0 || want.indexOf(n) >= 0) &&
+            (!who || normSimple(r.artistName || '').indexOf(who) >= 0)) {
+          media.fallbackDur = (r.trackTimeMillis || 0) / 1000;
+        }
+      });
+    }
+    var t = setTimeout(function () { finish(null); }, 7000);
+    window[name] = finish;
+    s.onerror = function () { finish(null); };
+    s.src = 'https://itunes.apple.com/search?entity=song&limit=12&country=us&term=' +
+      encodeURIComponent(title + ' ' + artist) + '&callback=' + name;
+    document.head.appendChild(s);
+  }
+
+  /* Windows media sessions often expose only a 108px thumbnail. When the
+   * catalogs (iTunes/Deezer) have no match, try the Chinese catalogs: NetEase
+   * first, then QQ Music. A source that rate-limits us is backed off so we do
+   * not make the throttling worse on every track change. */
+  /* Deezer (the old source of ReplayGain / BPM reference) is unreachable from
+   * mainland China. QQ Music exposes the same numbers in its song detail:
+   * volume.gain (ReplayGain dB), volume.lra, and bpm. Look them up by songmid. */
+  function lookupQQAudioInfo(title, artist, myTitle) {
+    if (typeof window.cosmoFetch !== 'function') return;
+    var q = encodeURIComponent(title + ' ' + artist);
+    window.cosmoFetch('https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=' + q + '&format=json&n=10&p=1', function (body) {
+      if (myTitle !== media.title) return;
+      var d = null;
+      try { d = JSON.parse(body); } catch (e) { return; }
+      var songs = (d && d.data && d.data.song && d.data.song.list) || [];
+      var want = normSimple(title), who = normSimple(artist), pick = null, best = -1e9;
+      songs.forEach(function (s) {
+        var n = normSimple(s.songname || s.name || ''), score = 0;
+        if (n === want) score = 100;
+        else if (n.indexOf(want) >= 0 || want.indexOf(n) >= 0) score = 30;
+        else return;
+        if (who && normSimple((s.singer || []).map(function (a) { return a.name || ''; }).join(' ')).indexOf(who) >= 0) score += 60;
+        if (score > best) { best = score; pick = s; }
+      });
+      if (!pick || !pick.songmid || best < 90) return;
+      window.cosmoFetch('https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songmid=' +
+        encodeURIComponent(pick.songmid) + '&format=json', function (b2) {
+        if (myTitle !== media.title) return;
+        var dd = null;
+        try { dd = JSON.parse(b2); } catch (e) { return; }
+        var s = dd && dd.data && dd.data[0];
+        if (!s) return;
+        var v = s.volume || {}, gain = v.gain, bpm = Number(s.bpm) || 0;
+        // Fill into the info object so the info panel shows BPM too.
+        var info = media.info || {};
+        if (typeof gain === 'number' && info.gain === undefined) info.gain = gain;
+        if (bpm > 0 && !info.bpm) info.bpm = bpm;
+        if (s.album && s.album.name && !info.album) info.album = s.album.name;
+        if (typeof gain === 'number' || bpm > 0) {
+          media.info = info;
+          renderInfoPanel();
+          window.Analyzer.setReference(info.bpm || 0, info.gain);
+        }
+      });
+    });
+  }
+
+  var coverBackoff = { netease: 0, qq: 0 };
+  var coverLookupKey = '', coverLookupTries = 0, coverFound = false;
+  function coverFrom(pic) {
+    if (!pic) return;
+    coverFound = true;
+    var info = media.info || {};
+    info.cover = pic;
+    media.info = info;
+    media.hdShown = false;
+    maybeHd();
+  }
+  function lookupCoverFallback(title, artist, myTitle, stage) {
+    if (typeof window.cosmoFetch !== 'function') return;
+    // At most two attempts per track (initial + one retry after the thumbnail
+    // arrives). Prevents hammering the API when both catalogs miss.
+    var key = title + '\n' + artist;
+    if (key !== coverLookupKey) { coverLookupKey = key; coverLookupTries = 0; coverFound = false; }
+    if (coverFound || coverLookupTries >= 2) return;
+    if (stage === 0) coverLookupTries++;   // count only top-level passes, not source fallbacks
+    stage = stage || 0;
+    var q = encodeURIComponent(title + ' ' + artist), now = performance.now();
+    // NetEase: search -> song detail -> album.picUrl (1000px).
+    if (stage === 0 && now >= coverBackoff.netease) {
+      window.cosmoFetch('https://music.163.com/api/search/get?type=1&s=' + q + '&offset=0&limit=20', function (body) {
+        if (myTitle !== media.title) return;
+        var d = null;
+        try { d = JSON.parse(body); } catch (e) { coverBackoff.netease = now + 120000; return lookupCoverFallback(title, artist, myTitle, 1); }
+        if (d && d.code === 405) { coverBackoff.netease = now + 180000; return lookupCoverFallback(title, artist, myTitle, 1); }  // rate limited
+        var songs = (d && d.result && d.result.songs) || [];
+        var want = normSimple(title), who = normSimple(artist), pick = null, best = -1e9;
+        songs.forEach(function (s) {
+          var n = normSimple(s.name || ''), score = 0;
+          if (n === want) score = 100;
+          else if (n.indexOf(want) >= 0 || want.indexOf(n) >= 0) score = 30;
+          else return;
+          if (who && normSimple((s.artists || []).map(function (a) { return a.name || ''; }).join(' ')).indexOf(who) >= 0) score += 60;
+          if (score > best) { best = score; pick = s; }
+        });
+        if (pick && pick.id && best >= 90) {
+          window.cosmoFetch('https://music.163.com/api/song/detail?ids=[' + pick.id + ']', function (b2) {
+            if (myTitle !== media.title) return;
+            var dd = null;
+            try { dd = JSON.parse(b2); } catch (e) { return lookupCoverFallback(title, artist, myTitle, 1); }
+            var song = (dd && dd.songs || [])[0];
+            // The detail call also carries the official duration (ms). Feed it to
+            // the lyric matcher as a catalog fallback so same-title versions can
+            // still be told apart when SMTC has no EndTime.
+            if (song && song.duration && !media.dur && !media.fallbackDur)
+              media.fallbackDur = song.duration / 1000;
+            var pic = song && song.album && song.album.picUrl;
+            if (pic) return coverFrom(pic);
+            lookupCoverFallback(title, artist, myTitle, 1);
+          });
+        } else lookupCoverFallback(title, artist, myTitle, 1);
+      });
+      return;
+    }
+    // QQ Music: search -> albummid -> 800px artwork (no CORS, but displayed).
+    if (stage === 1 && now >= coverBackoff.qq) {
+      window.cosmoFetch('https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=' + q + '&format=json&n=10&p=1', function (body) {
+        if (myTitle !== media.title) return;
+        var d = null;
+        try { d = JSON.parse(body); } catch (e) { coverBackoff.qq = now + 120000; return; }
+        var songs = (d && d.data && d.data.song && d.data.song.list) || [];
+        var want = normSimple(title), who = normSimple(artist), pick = null, best = -1e9;
+        songs.forEach(function (s) {
+          var n = normSimple(s.songname || s.name || ''), score = 0;
+          if (n === want) score = 100;
+          else if (n.indexOf(want) >= 0 || want.indexOf(n) >= 0) score = 30;
+          else return;
+          if (who && normSimple((s.singer || []).map(function (a) { return a.name || ''; }).join(' ')).indexOf(who) >= 0) score += 60;
+          if (score > best) { best = score; pick = s; }
+        });
+        if (pick && pick.albummid && best >= 90) {
+          coverFrom('https://y.qq.com/music/photo_new/T002R800x800M000' + pick.albummid + '.jpg');
+        }
+      });
+    }
+  }
+
+  function effectiveDuration() {
+    if (media.dur > 0) return media.dur;
+    if (window.Lyrics && window.Lyrics.getEndTime) {
+      var le = window.Lyrics.getEndTime();
+      if (le > 20) return le + 8;                 // last line + typical outro
+    }
+    return media.fallbackDur || 0;
   }
 
   function fmt(sec) {
@@ -424,14 +673,16 @@
 
   var tCur = $('tCur'), tDur = $('tDur'), tFill = $('tFill'), lastCur = '', lastDur = '';
   function renderTimeline(now) {
-    var ok = media.dur > 0 && !!media.title;
+    var ok = !!media.title;
     player.classList.toggle('no-timeline', !ok);
     if (!ok) return;
+    var dur = effectiveDuration();
     var pos = getPosition(now);
-    var c = fmt(pos), d = fmt(media.dur);
+    if (dur > 0 && pos > dur) pos = dur;
+    var c = fmt(pos), d = dur > 0 ? fmt(dur) : '--:--';
     if (c !== lastCur) { tCur.textContent = lastCur = c; }
     if (d !== lastDur) { tDur.textContent = lastDur = d; }
-    tFill.style.transform = 'scaleX(' + (pos / media.dur).toFixed(4) + ')';
+    tFill.style.transform = 'scaleX(' + (dur > 0 ? pos / dur : 0).toFixed(4) + ')';
   }
 
   /* ───────── Audio ───────── */
@@ -593,7 +844,7 @@
   function fillDust() {
     var want = Math.max(0, Math.min(400, Math.round(46 * settings.dustAmount)));
     while (motes.length > want) motes.pop();
-    while (motes.length < want) {
+    while (motes.length < want && motes.length < 400) {
       motes.push({
         x: Math.random(), y: Math.random(),
         r: 0.0025 + Math.random() * 0.007,
@@ -758,6 +1009,7 @@
       if (p.hideidle || p.hidepaused) {
         body.classList.toggle('hide-idle', !!settings.hideIdle);
         body.classList.toggle('hide-paused', !!settings.hideIdle && !!settings.hidePaused);
+        if (cornerGear && !cornerGearEnabled()) cornerGear.classList.remove('hover');
       }
       if (p.showclock) body.classList.toggle('hide-clock', !bool(p.showclock));
       if (p.clock24h) { settings.clock24 = bool(p.clock24h); lastClock = ''; }
@@ -772,6 +1024,22 @@
       if (p.clocksize) clockEl.style.setProperty('--cs', String(num(p.clocksize, 100) / 100));
       if (p.clockfont) clockEl.setAttribute('data-font', String(p.clockfont.value || 'default'));
       if (p.clockglass) body.classList.toggle('clock-glass', bool(p.clockglass));
+
+      // 水冷读数和时钟同一套定位/缩放：整框移动，5 行各自开关
+      var coolerEl = $('cooler');
+      if (coolerEl) {
+        if (p.cooler) body.classList.toggle('hide-cooler', !bool(p.cooler));
+        if (p.coolerx) coolerEl.style.setProperty('--kx', String(num(p.coolerx, 0) / 100));
+        if (p.coolery) coolerEl.style.setProperty('--ky', String(num(p.coolery, 100) / 100));
+        if (p.coolersize) coolerEl.style.setProperty('--ks', String(num(p.coolersize, 100) / 100));
+        if (p.coolerglass) body.classList.toggle('cooler-glass', bool(p.coolerglass));
+        if (p.coolertemp) body.classList.toggle('hide-cooler-temp', !bool(p.coolertemp));
+        if (p.coolerfan) body.classList.toggle('hide-cooler-fan', !bool(p.coolerfan));
+        if (p.coolerload) body.classList.toggle('hide-cooler-load', !bool(p.coolerload));
+        if (p.coolerpower) body.classList.toggle('hide-cooler-power', !bool(p.coolerpower));
+        if (p.coolerclock) body.classList.toggle('hide-cooler-clock', !bool(p.coolerclock));
+      }
+      }
       if (p.analyzer) {
         var on = bool(p.analyzer);
         body.classList.toggle('hide-analyzer', !on);
@@ -783,8 +1051,29 @@
         window.Lyrics.setEnabled(ly);
       }
       if (p.lyricsoffset) window.Lyrics.setOffset(num(p.lyricsoffset, 0));
+      // More-lyrics mode needs both values together; fall back to the current
+      // value when only one of the two changed.
+      if (p.lyricsmore || p.lyricslines) {
+        var mo = p.lyricsmore ? bool(p.lyricsmore) : $('lyrics').classList.contains('more');
+        var ln = p.lyricslines ? num(p.lyricslines, 4) : (settings.lyricsLines || 4);
+        settings.lyricsLines = ln;
+        window.Lyrics.setMore(mo, ln);
+      }
+      if (p.lyricscustom) settings.lyricsCustom = bool(p.lyricscustom);
+      if (p.lyricssung) settings.lyricsSung = String(p.lyricssung.value || '');
+      if (p.lyricunsung) settings.lyricsUnsung = String(p.lyricunsung.value || '');
+      // Hue sliders rewrite the swatch value in settings.js; just refresh here.
+      if (p.lyricscustom || p.lyricssung || p.lyricunsung || p.lyrichuesung || p.lyrichueunsung) applyPalette(false);
+      if (p.lyricsfont) $('lyrics').setAttribute('data-font', String(p.lyricsfont.value || 'default'));
+      if (p.lyricsweight) $('lyrics').setAttribute('data-weight', String(p.lyricsweight.value || 'normal'));
+      if (p.lyricsstroke) $('lyrics').setAttribute('data-stroke', String(p.lyricsstroke.value || 'none'));
+      if (p.lyricsbilingual) window.Lyrics.setBilingual(bool(p.lyricsbilingual));
+      if (p.lyricsx) $('lyrics').style.setProperty('--lx', String(num(p.lyricsx, 50)));
       if (p.lyricsy) $('lyrics').style.setProperty('--ly', String(num(p.lyricsy, 84)));
-      if (p.lyricssize) $('lyrics').style.setProperty('--ls', String(num(p.lyricssize, 100) / 100));
+      // Multi-line vertical spacing (0..100 maps to 0..1.0 × --b).
+      if (p.lyricsgap) $('lyrics').style.setProperty('--lg', String(num(p.lyricsgap, 28)));
+      // Font size is a point-like number (14..64); 27 is the original 100%.
+      if (p.lyricssize) $('lyrics').style.setProperty('--ls', String(num(p.lyricssize, 27) / 27));
 
       // Options that exist only in the in-page settings panel.
       if (p.bgstyle) { settings.bgStyle = String(p.bgstyle.value); window.Flow.setStyle(settings.bgStyle); }
@@ -804,6 +1093,11 @@
       if (p.clockdate) body.classList.toggle('hide-date', !bool(p.clockdate));
       if (p.fpslimit) settings.fpsCap = num(p.fpslimit, 0);
       if (p.uiscale) root.style.setProperty('--ss', String(num(p.uiscale, 90) / 100));
+      if (cornerGear) {
+        if (p.cornergearsize) cornerGear.style.setProperty('--gs', String(num(p.cornergearsize, 100) / 100));
+        if (p.cornergearx) cornerGear.style.setProperty('--gx', String(num(p.cornergearx, 100) / 100));
+        if (p.cornergeary) cornerGear.style.setProperty('--gy', String(num(p.cornergeary, 100) / 100));
+      }
       if (p.settingsbtn) {
         body.classList.toggle('no-gear', !bool(p.settingsbtn));
         if (!bool(p.settingsbtn) && panel() && panel().isOpen()) panel().close();
@@ -819,6 +1113,19 @@
       if (p.fps) settings.fps = Number(p.fps) || 0;
     }
   };
+
+  // 宿主每秒推一次水冷读数（来源是 HWiNFO 传感器，见 CosmoWaterBlock.dll）
+  window.cosmoCooler = function (d) {
+    if (!d) return;
+    var t = $('coolerTemp'), f = $('coolerFan'), l = $('coolerLoad'),
+        pw = $('coolerPower'), c = $('coolerClock');
+    if (t) t.textContent = d.temp >= 0 ? String(d.temp) : '--';
+    if (f) f.textContent = d.fan >= 0 ? String(d.fan) : '--';
+    if (l) l.textContent = d.load >= 0 ? String(d.load) : '--';
+    if (pw) pw.textContent = d.power >= 0 ? String(d.power) : '--';
+    if (c) c.textContent = d.clock >= 0 ? String(d.clock) : '--';
+  };
+  if (window.__coolerLast) window.cosmoCooler(window.__coolerLast);
 
   window.__cosmo = {
     apply: applyProps, player: player, off: PREVIEW || DIRECTOR, dev: !IN_WE, app: !!window.__cosmoBridge,
@@ -920,17 +1227,17 @@
         playerscale: { value: 205 }, playery: { value: 42 }, quality: { value: '1' },
         flowspeed: { value: 25 },
         particles: { value: false }, showclock: { value: false },
-        lyricssize: { value: 210 }, lyricsy: { value: 88 }
+        lyricssize: { value: 57 }, lyricsy: { value: 88 }
       } : CLOSEUP ? {
         playerscale: { value: 225 }, playery: { value: 40 }, quality: { value: '1' },
         flowspeed: { value: 25 }, analyzer: { value: false },
         particles: { value: false }, showclock: { value: false },
-        lyricssize: { value: 230 }, lyricsy: { value: 80 }
+        lyricssize: { value: 62 }, lyricsy: { value: 80 }
       } : {
         playerscale: { value: 220 }, playery: { value: 41 }, quality: { value: '1' },
         flowspeed: { value: 25 }, // a slow background keeps frame-to-frame changes (and the GIF) small
         particles: { value: false }, showclock: { value: false },
-        lyricssize: { value: 190 }, lyricsy: { value: 87 }
+        lyricssize: { value: 51 }, lyricsy: { value: 87 }
       });
     }
 
@@ -1011,7 +1318,9 @@
   if (!IN_WE && /[?&]char/.test(location.search)) window.wallpaperPropertyListener.applyUserProperties({ bgmode: { value: 'character' } });
 
   /* ───────── Boot ───────── */
-  window.Lyrics.init({ getDuration: function () { return media.dur; } });
+  // Use effectiveDuration (timeline -> lyric end -> catalog fallback) so the
+  // lyric matcher always has a duration to tell same-title versions apart.
+  window.Lyrics.init({ getDuration: effectiveDuration });
   window.TrackInfo.init({ onInfo: onTrackInfo, getDuration: function () { return media.dur; } });
   titleEl.textContent = T.nothing;
   renderStatus();

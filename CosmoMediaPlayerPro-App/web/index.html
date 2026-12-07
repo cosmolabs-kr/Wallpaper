@@ -117,7 +117,9 @@
 
   <div id="lyrics">
     <div id="lyCur"></div>
+    <div id="lyTrans"></div>
     <div id="lyNext"></div>
+    <div id="lyMore"></div>
   </div>
 
   <div id="clock">
@@ -125,7 +127,30 @@
     <div id="clockTime"></div>
   </div>
 
+  <!-- 水冷读数：和时钟共用一套定位方式（--kx/--ky/--ks），5 行独立开关 -->
+  <div id="cooler">
+    <div class="cooler-row" id="coolerTempRow">
+      <span class="cooler-k">CPU</span><span class="cooler-v" id="coolerTemp">--</span><span class="cooler-u">&deg;C</span>
+    </div>
+    <div class="cooler-row" id="coolerFanRow">
+      <span class="cooler-k">FAN</span><span class="cooler-v" id="coolerFan">--</span><span class="cooler-u">RPM</span>
+    </div>
+    <div class="cooler-row" id="coolerLoadRow">
+      <span class="cooler-k">LOAD</span><span class="cooler-v" id="coolerLoad">--</span><span class="cooler-u">%</span>
+    </div>
+    <div class="cooler-row" id="coolerPowerRow">
+      <span class="cooler-k">PWR</span><span class="cooler-v" id="coolerPower">--</span><span class="cooler-u">W</span>
+    </div>
+    <div class="cooler-row" id="coolerClockRow">
+      <span class="cooler-k">CLK</span><span class="cooler-v" id="coolerClock">--</span><span class="cooler-u">MHz</span>
+    </div>
+  </div>
+
   <span id="titleMeasure" aria-hidden="true"></span>
+
+  <!-- 独立设置入口：放在 body 层，不随播放器一起被“无播放时隐藏”淡出。
+       平时透明，鼠标靠近才显示，避免遮住右下角的时钟。 -->
+  <div class="gear-btn" id="cornerGear" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="3.22 3.22"/><circle cx="12" cy="12" r="5.3" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></div>
 
   <!-- Scripts stay at the end of <body>: Wallpaper Engine requires listeners to be
        registered synchronously here, not in window.onload. -->

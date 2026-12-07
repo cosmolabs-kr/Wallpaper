@@ -118,9 +118,10 @@ window.Character = (function () {
     '  vec2 uv = (fc - uRect.xy) / uRect.zw;',
     '  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }',
     '  vec2 uv0 = uv;',
-    // The picture is sampled with explicit gradients (one screen pixel in picture coordinates). With the
-    // implicit ones, the pixels along the picture's left edge sit next to pixels that returned above:
-    // the derivative is undefined there, and some GPUs then pick a wrong mip level - a thin vertical line.
+    // Explicit gradients (one screen pixel in picture coordinates). With the
+    // implicit ones the pixels along the picture's left edge sit next to pixels
+    // that returned early above: the derivative is undefined there, and some
+    // GPUs then pick a wrong mip level — a thin vertical line (upstream 1.4.0).
     '  vec2 gx = vec2(1.0 / uRect.z, 0.0), gy = vec2(0.0, 1.0 / uRect.w);',
     '  if (abs(uNod) > 1e-5) {',
     '    float a = -uNod * headW(uv);',
@@ -190,10 +191,9 @@ window.Character = (function () {
     '    float rim = smoothstep(0.80, 1.0, rr) * (1.0 - smoothstep(1.0, 1.9, rr));',
     '    col += uAccent * (lum * 2.2 + 0.015) * rim * (0.15 + 0.85 * uEnergy) * uEq * c.a;',
     '  }',
-    // The picture's left edge runs down the middle of a 16:9 screen. Nothing of the picture comes within 5 % of
-    // that edge (also with wind and nod), so fading the first 2.5 % in changes nothing that should be seen -
-    // and anything that should not be there (a glow cut off at the edge, a sample from a wrong mip level on
-    // some GPU) cannot form a hard vertical line.
+    // Fade the first 2.5% of the picture's left edge: nothing of the character
+    // reaches that close, so this only hides stray edge glow / a wrong mip sample
+    // that some GPUs turn into a hard vertical line (upstream 1.4.3 fix).
     '  float edge = smoothstep(0.0, 0.025, uv0.x);',
     '  outColor = vec4(col, c.a) * edge;',
     '}'
@@ -206,7 +206,6 @@ window.Character = (function () {
   var pulse = 0, lowAvg = 0, energy = 0;
   var bars = new Float32Array(NB);
   var hold = null;
-  var area = [0, 0, 1, 1];
   var mapTex = null, armTex = null, eyeTex = null, time = 0, windK = 0.4;
   var blink = 0, blinkT = -1, nextBlink = 2.5, blinkTwice = false, quick = 0;
   // Listening: 'open' or 'closed', seconds left in that phase, the lid held shut (0..1),
@@ -430,18 +429,12 @@ window.Character = (function () {
     if (!ready) return;
     resize();
     update(dt || 0.016, audio, beat, o && o.bands);
-    // The whole picture, as tall as its area, on the area's right edge. The area is the whole page,
-    // or one display when the page spans several (App Edition, stand-alone).
-    var ax = area[0] * w, ay = area[1] * h, aw = area[2] * w, ah = area[3] * h;
-    var ph = ah, pw = ph * IMG_W / IMG_H;
-    var x0 = ax + aw - pw, y0 = ay;
+    // The whole picture, as tall as the screen, on the right edge.
+    var ph = h, pw = ph * IMG_W / IMG_H;
+    var x0 = w - pw, y0 = 0;
     gl.useProgram(prog);
-    gl.disable(gl.SCISSOR_TEST);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    // Never past the area: on a narrow (portrait) display the picture is wider than the display.
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(Math.round(ax), Math.round(h - ay - ah), Math.round(aw), Math.round(ah));
     gl.uniform2f(U.uRes, w, h);
     gl.uniform4f(U.uRect, x0, y0, pw, ph);
     gl.uniform3f(U.uAccent, accent[0], accent[1], accent[2]);
@@ -467,7 +460,6 @@ window.Character = (function () {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.uniform1i(U.uTex, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.SCISSOR_TEST);
   }
 
   return {
@@ -483,8 +475,6 @@ window.Character = (function () {
       if ('wind' in o) opt.wind = Math.max(0, Math.min(2.5, +o.wind || 0));
     },
     setBackdrop: function () {},
-    /* Where the picture goes, as fractions of the page: x, y, width, height (default: the whole page). */
-    setArea: function (x, y, aw, ah) { area = [x, y, aw, ah].every(isFinite) && aw > 0 && ah > 0 ? [x, y, aw, ah] : [0, 0, 1, 1]; },
     // For checking in the browser: current inputs, and a way to hold them at fixed values.
     _hold: function (o) { hold = o || null; },
     // For recordings: put the listening state where a scene needs it (eyes shut and nodding, or open).

@@ -229,7 +229,10 @@ window.Analyzer = (function () {
     // Uses up to 9 s of history, but starts estimating from 5 s so a value appears
     // quickly after a track change or a pause; it firms up as the window fills.
     var GRID = 0.02;
-    if (envN < 100) return;
+    // Start estimating sooner (about 0.7 s of envelopes instead of 1.2 s).
+    // Low-confidence early readings are dimmed via opacity, so showing them is
+    // better than a long "--" after every track change.
+    if (envN < 60) return;
     var newest = envT[(envI - 1 + ENV) % ENV];
     var oldestIdx = (envI - envN + ENV * 2) % ENV;
     var n = Math.min(450, Math.floor((newest - envT[oldestIdx]) / (GRID * 1000)));

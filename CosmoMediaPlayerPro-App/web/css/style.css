@@ -516,8 +516,10 @@ body.hide-idle .player.is-idle ~ .analyzer { opacity: 0; }
 #lyrics {
   --ls: 1;
   --halo: 255, 255, 255;
+  --lyric-sung: 246, 247, 250;    /* set from the album palette / custom swatches */
+  --lyric-unsung: 120, 122, 130;
   position: fixed;
-  left: 50%;
+  left: calc(var(--lx, 50) * 1%);
   top: calc(var(--ly, 84) * 1%);
   transform: translate(-50%, -50%);
   width: calc(72 * var(--b));
@@ -534,10 +536,16 @@ body.hide-lyrics #lyrics { display: none; }
   font-weight: 650;
   line-height: 1.25;
   letter-spacing: -.005em;
+  /* The gradient is painted over the whole element box. A block div would span
+     the full 72-unit container, so a short line would sit entirely in the middle
+     and the sweep would be invisible. Fit the box to the text instead. */
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
   /* Karaoke sweep: --p is the sung fraction of the line (set from JS). */
   --p: 0%;
   color: transparent;
-  background: linear-gradient(90deg, rgb(var(--fg)) var(--p), rgba(var(--fg), .42) calc(var(--p) + 3%));
+  background: linear-gradient(90deg, rgb(var(--lyric-sung)) var(--p), rgb(var(--lyric-unsung)) calc(var(--p) + 2%));
   -webkit-background-clip: text;
   background-clip: text;
   /* drop-shadow, not text-shadow: a text-shadow would paint over the clipped fill. */
@@ -545,14 +553,112 @@ body.hide-lyrics #lyrics { display: none; }
   transition: opacity .28s ease, transform .28s ease;
 }
 #lyCur.swap { opacity: 0; transform: translateY(calc(.5 * var(--b))); }
+/* Translated line, shown under the original when bilingual mode is on. */
+#lyTrans {
+  display: none;
+  margin-top: calc(.25 * var(--b));
+  font-size: calc(1.25 * var(--b) * var(--ls));
+  font-weight: 500;
+  color: rgb(var(--lyric-sung));
+  text-shadow: 0 0 calc(.9 * var(--b)) rgba(var(--halo), .9);
+}
+#lyTrans.on { display: block; }
+/* Font family: common Chinese faces, matching the reference picker. */
+#lyrics[data-font="yahei"] #lyCur, #lyrics[data-font="yahei"] #lyTrans, #lyrics[data-font="yahei"] .ly-line-main, #lyrics[data-font="yahei"] .ly-line-tr, #lyrics[data-font="yahei"] #lyNext { font-family: "Microsoft YaHei", "微软雅黑", sans-serif; }
+#lyrics[data-font="hei"] #lyCur, #lyrics[data-font="hei"] #lyTrans, #lyrics[data-font="hei"] .ly-line-main, #lyrics[data-font="hei"] .ly-line-tr, #lyrics[data-font="hei"] #lyNext { font-family: "SimHei", "黑体", sans-serif; }
+#lyrics[data-font="song"] #lyCur, #lyrics[data-font="song"] #lyTrans, #lyrics[data-font="song"] .ly-line-main, #lyrics[data-font="song"] .ly-line-tr, #lyrics[data-font="song"] #lyNext { font-family: "SimSun", "宋体", serif; }
+#lyrics[data-font="kai"] #lyCur, #lyrics[data-font="kai"] #lyTrans, #lyrics[data-font="kai"] .ly-line-main, #lyrics[data-font="kai"] .ly-line-tr, #lyrics[data-font="kai"] #lyNext { font-family: "KaiTi", "楷体", serif; }
+#lyrics[data-font="mono"] #lyCur, #lyrics[data-font="mono"] #lyTrans, #lyrics[data-font="mono"] .ly-line-main, #lyrics[data-font="mono"] .ly-line-tr, #lyrics[data-font="mono"] #lyNext { font-family: "Cascadia Mono", "Consolas", "Courier New", monospace; }
+/* Weight: 细体 / 标准 / 粗体 / 特粗. */
+#lyrics[data-weight="light"] .ly-line.cur .ly-line-main, #lyrics[data-weight="light"] #lyCur { font-weight: 300; }
+#lyrics[data-weight="bold"] .ly-line.cur .ly-line-main, #lyrics[data-weight="bold"] #lyCur { font-weight: 700; }
+#lyrics[data-weight="heavy"] .ly-line.cur .ly-line-main, #lyrics[data-weight="heavy"] #lyCur { font-weight: 900; }
 #lyNext {
   margin-top: calc(.55 * var(--b));
   font-size: calc(1.15 * var(--b) * var(--ls));
   font-weight: 500;
-  color: rgba(var(--fg), .55);
+  color: rgb(var(--lyric-unsung));
   text-shadow: 0 0 calc(1 * var(--b)) rgba(var(--halo), .9);
   min-height: 1.3em;
 }
+
+/* Expanded multi-line lyrics: N lines around the current one, the active line
+   keeps the karaoke sweep, neighbours fade with distance. */
+#lyMore { display: none; }
+#lyrics.more #lyCur, #lyrics.more #lyTrans, #lyrics.more #lyNext { display: none; }
+#lyrics.more #lyMore { display: flex; flex-direction: column; align-items: center; gap: calc(var(--lg, 28) * .01 * var(--b)); }
+/* Each row: original line + optional translation line, both centred.
+   Not a flex container: flex blockifies its children, which breaks
+   background-clip:text on the gradient (singing) line and paints a box. */
+.ly-line {
+  display: block;
+  width: 100%;
+  text-align: center;
+  opacity: .45;
+  transition: opacity .35s ease;
+}
+.ly-line-main {
+  display: inline-block;
+  max-width: 100%;
+  font-size: calc(1.5 * var(--b) * var(--ls));
+  font-weight: 500;
+  line-height: 1.3;
+  padding: 0 calc(.2 * var(--b));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  color: rgb(var(--lyric-unsung));
+  text-shadow: 0 0 calc(.9 * var(--b)) rgba(var(--halo), .9);
+}
+.ly-line-tr {
+  display: block;
+  font-size: calc(1.1 * var(--b) * var(--ls));
+  font-weight: 500;
+  line-height: 1.35;
+  max-width: 100%;
+  margin: calc(.12 * var(--b)) auto 0;
+  padding: 0 calc(.2 * var(--b));
+  text-align: center;
+  color: rgb(var(--lyric-unsung));
+  opacity: .85;
+  text-shadow: 0 0 calc(.9 * var(--b)) rgba(var(--halo), .9);
+}
+.ly-line.cur { opacity: 1; }
+.ly-line.cur .ly-line-main {
+  font-size: calc(2.1 * var(--b) * var(--ls));
+  font-weight: 650;
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  overflow: visible;
+  text-shadow: none;        /* outline is done by the parent filter instead */
+  /* The filter lives on this outer box; the gradient/clip lives on the inner
+     span. Chromium breaks background-clip:text when filter is on the SAME
+     element, painting the gradient over the whole box as a black bar. */
+  filter: drop-shadow(0 0 calc(.3 * var(--b)) rgba(var(--halo), .85)) drop-shadow(0 0 calc(1.1 * var(--b)) rgba(var(--halo), .7));
+}
+/* Karaoke sweep without background-clip:text: a dim base plus a bright copy
+   revealed left-to-right with clip-path. filter (outline) sits on the parent,
+   so the two never conflict. */
+.ly-line.cur .ly-line-main { position: relative; --p: 0%; }
+.ly-base { color: rgb(var(--lyric-unsung)); }
+.ly-sung {
+  position: absolute;
+  left: 0; top: 0;
+  white-space: nowrap;
+  color: rgb(var(--lyric-sung));
+  clip-path: inset(0 calc(100% - var(--p)) 0 0);
+}
+#lyrics[data-stroke="thin"] #lyCur,
+#lyrics[data-stroke="thin"] .ly-line.cur .ly-line-main { filter: drop-shadow(1px 0 0 rgba(var(--halo), .95)) drop-shadow(-1px 0 0 rgba(var(--halo), .95)) drop-shadow(0 1px 0 rgba(var(--halo), .95)) drop-shadow(0 -1px 0 rgba(var(--halo), .95)) drop-shadow(0 0 calc(.3 * var(--b)) rgba(var(--halo), .85)); }
+#lyrics[data-stroke="thick"] #lyCur,
+#lyrics[data-stroke="thick"] .ly-line.cur .ly-line-main { filter: drop-shadow(2px 0 0 rgba(var(--halo), .95)) drop-shadow(-2px 0 0 rgba(var(--halo), .95)) drop-shadow(0 2px 0 rgba(var(--halo), .95)) drop-shadow(0 -2px 0 rgba(var(--halo), .95)) drop-shadow(1px 1px 0 rgba(var(--halo), .95)) drop-shadow(-1px -1px 0 rgba(var(--halo), .95)) drop-shadow(0 0 calc(.3 * var(--b)) rgba(var(--halo), .85)); }
+#lyrics[data-stroke="thin"] #lyTrans, #lyrics[data-stroke="thin"] .ly-line:not(.cur) .ly-line-main, #lyrics[data-stroke="thin"] .ly-line-tr,
+#lyrics[data-stroke="thick"] #lyTrans, #lyrics[data-stroke="thick"] .ly-line:not(.cur) .ly-line-main, #lyrics[data-stroke="thick"] .ly-line-tr { text-shadow: 0 0 calc(.9 * var(--b)) rgba(var(--halo), .95), 1px 1px 0 rgba(var(--halo), .9), -1px -1px 0 rgba(var(--halo), .9); }
+.ly-line.cur .ly-line-tr { color: rgb(var(--lyric-sung)); opacity: 1; }
+.ly-line.near { opacity: .68; }
+.ly-line.dim { opacity: .3; }
 
 /* ───────── Clock ───────── */
 #clock {
@@ -588,6 +694,65 @@ body.hide-clock #clock { opacity: 0; }
   letter-spacing: -.02em;
   font-variant-numeric: tabular-nums;
 }
+
+/* ───────── Cooler readout: 同一个框，5 行独立开关 ───────── */
+#cooler {
+  --kx: 0;
+  --ky: 1;
+  --ks: 1;
+  --mx: calc(3.2 * var(--b));
+  --my: calc(4.6 * var(--b));
+  position: fixed;
+  left: calc(var(--mx) + (100% - 2 * var(--mx)) * var(--kx));
+  top: calc(var(--my) + (100% - 2 * var(--my)) * var(--ky));
+  transform: translate(calc(-100% * var(--kx)), calc(-100% * var(--ky)));
+  display: flex;
+  flex-direction: column;
+  gap: calc(.26 * var(--b) * var(--ks));
+  padding: calc(.55 * var(--b) * var(--ks)) calc(.75 * var(--b) * var(--ks));
+  border-radius: calc(.6 * var(--b));
+  color: rgba(var(--fg), .85);
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  transition: opacity .6s ease, color 1.2s ease;
+}
+body.hide-cooler #cooler { opacity: 0; }
+body.cooler-glass #cooler {
+  padding: calc(1.1 * var(--b) * var(--ks)) calc(1.7 * var(--b) * var(--ks));
+  border-radius: calc(1.6 * var(--b) * var(--ks));
+  background: rgba(var(--glass), var(--glass-a, .46));
+  -webkit-backdrop-filter: blur(calc(2.2 * var(--b))) saturate(1.5);
+  backdrop-filter: blur(calc(2.2 * var(--b))) saturate(1.5);
+  box-shadow: 0 calc(1.2 * var(--b)) calc(3.5 * var(--b)) rgba(0, 0, 0, .18), inset 0 0 0 1px rgba(255, 255, 255, var(--edge-a, .3));
+}
+body.cooler-glass.no-blur #cooler { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.cooler-row {
+  display: flex;
+  align-items: baseline;
+  gap: calc(.42 * var(--b) * var(--ks));
+}
+.cooler-k {
+  font-size: calc(.76 * var(--b) * var(--ks));
+  letter-spacing: .13em;
+  opacity: .5;
+  min-width: calc(2.5 * var(--b) * var(--ks));
+}
+.cooler-v {
+  font-size: calc(1.5 * var(--b) * var(--ks));
+  font-weight: 320;
+  min-width: calc(1.7 * var(--b) * var(--ks));
+  text-align: right;
+}
+.cooler-u {
+  font-size: calc(.68 * var(--b) * var(--ks));
+  opacity: .45;
+}
+body.hide-cooler-temp #coolerTempRow,
+body.hide-cooler-fan #coolerFanRow,
+body.hide-cooler-load #coolerLoadRow,
+body.hide-cooler-power #coolerPowerRow,
+body.hide-cooler-clock #coolerClockRow { display: none; }
 
 /* ───────── App edition: media buttons and device line ───────── */
 .controls { display: none; }

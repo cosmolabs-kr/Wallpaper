@@ -6,8 +6,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Win32;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace CosmoPlayer
 {
@@ -22,69 +22,360 @@ namespace CosmoPlayer
         private bool changing, pageReady;
         private readonly Dictionary<string, Bitmap> frozen = new Dictionary<string, Bitmap>();
         private bool firstFrame = true;
+        private Form debugSettings;
+        private static int iconOpacity = 30;
         private static string RulesPath => Path.Combine(UserDir, "span-playback.txt");
-        /// <summary>A tray text in the Windows display language: English, Korean, Chinese or Spanish.</summary>
-        private static string LabelFor(string en, string ko, string zh, string es)
-        {
-            switch (System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)
-            {
-                case "ko": return ko;
-                case "zh": return zh;
-                case "es": return es;
-                default: return en;
-            }
-        }
-
-        private string Caption(Playback mode) =>
-            mode == Playback.Stop ? LabelFor("Stop all", "모두 중지", "全部停止", "Detener todo") :
-            mode == Playback.PauseAll ? LabelFor("Pause all", "모두 일시정지", "全部暂停", "Pausar todo") :
-            mode == Playback.Pause ? LabelFor("Pause", "일시정지", "暂停", "Pausar") :
-            LabelFor("Keep running", "계속 실행", "继续运行", "Seguir animando");
-
-        // "Start with Windows": one value under the current user's Run key, nothing else.
-        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "CosmoMediaPlayerPro";
-        private static string RunCommand => "\"" + Application.ExecutablePath + "\"";
-
-        private static bool StartsWithWindows()
+        private static string SettingsPath => Path.Combine(UserDir, "span-settings.txt");
+        private static Icon CosmoIcon()
         {
             try
             {
-                using (var key = Registry.CurrentUser.OpenSubKey(RunKey))
-                    return string.Equals(key?.GetValue(RunName) as string, RunCommand, StringComparison.OrdinalIgnoreCase);
+                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icon.ico");
+                return File.Exists(path) ? new Icon(path) : SystemIcons.Application;
             }
-            catch { return false; }
+            catch { return SystemIcons.Application; }
         }
 
-        private static void SetStartsWithWindows(bool on)
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void NativeIntCallback(int value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void NativeModeCallback(int screen, int kind, int mode);
+
+        [DllImport("CosmoIconAlpha.dll", EntryPoint = "SetIconAlpha", CallingConvention = CallingConvention.StdCall)]
+        private static extern void ZufySetDesktopIconOpacity(int percent);
+
+        [DllImport("CosmoIconAlpha.dll", EntryPoint = "RestoreIconAlpha", CallingConvention = CallingConvention.StdCall)]
+        private static extern void ZufyRestoreDesktopIconOpacity();
+
+        // Stateless re-apply, same as WE's per-tick refresh: a new DefView after an
+        // explorer restart gets the layered style back without any extra plumbing.
+        [DllImport("CosmoIconAlpha.dll", EntryPoint = "TickIconAlpha", CallingConvention = CallingConvention.StdCall)]
+        private static extern bool TickDesktopIconOpacity();
+
+
+        [DllImport("CosmoSettingsZufy.dll", CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode)]
+        private static extern void ShowCosmoSettings(
+            int opacity, int autostart,
+            string screens, int[] modes, int screenCount,
+            NativeIntCallback onOpacity, NativeIntCallback onAutostart,
+            NativeModeCallback onMode,
+            NativeIntCallback onExit, int serviceInstalled,
+            NativeIntCallback onInstallService, NativeIntCallback onUninstallService,
+            string iconPath);
+
+        private static NativeIntCallback zufyOpacity, zufyAutostart, zufyExit, zufyInstallService, zufyUninstallService;
+        private static NativeModeCallback zufyMode;
+
+        private bool OpenZufySettings()
         {
             try
             {
-                using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
+                var screens = Screen.AllScreens;
+                string names = string.Join("\n", screens.Select(s => s.DeviceName));
+                int[] modes = new int[screens.Length * 3];
+                for (int i = 0; i < screens.Length; i++)
+                    for (int k = 0; k < 3; k++)
+                        modes[i * 3 + k] = (int)Rules(screens[i])[k];
+
+                bool closeAfter = false;
+                zufyOpacity = v => { iconOpacity = Math.Max(0, Math.Min(100, v)); ApplyDesktopIconOpacity(iconOpacity); SaveSpanSettings(); };
+                zufyAutostart = v =>
                 {
-                    if (on) key.SetValue(RunName, RunCommand);
+                    if (v != 0) SetAutostart(true, AutostartHighPriority());
+                    else { SetAutostart(false); StartServiceInstaller.UninstallInteractive(); }
+                };
+                zufyMode = (screen, kind, mode) =>
+                {
+                    if (screen >= 0 && screen < screens.Length && kind >= 0 && kind < 3 && mode >= 0 && mode < 4)
+                    {
+                        Rules(screens[screen])[kind] = (Playback)mode;
+                        SaveRules();
+                    }
+                };
+                zufyExit = v => { closeAfter = v != 0; };
+                zufyInstallService = v => EnableHighPriority();
+                zufyUninstallService = v => DisableHighPriority();
+
+                string iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icon.ico");
+                ShowCosmoSettings(iconOpacity, AutostartEnabled() ? 1 : 0,
+                    names, modes, screens.Length, zufyOpacity, zufyAutostart,
+                    zufyMode, zufyExit, ServiceInstalled() ? 1 : 0,
+                    zufyInstallService, zufyUninstallService, iconPath);
+                if (closeAfter) Close();
+                return true;
+            }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
+        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunName = "CosmoPlayerSpan";
+        private static string LabelFor(string en, string es, string zh = null)
+        {
+            string lang = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            if (lang == "zh") return zh ?? en;
+            return lang == "es" ? es : en;
+        }
+
+        private string Caption(Playback mode) => mode == Playback.Stop ? LabelFor("Stop all", "Detener todo", "全部停止") :
+            mode == Playback.PauseAll ? LabelFor("Pause all", "Pausar todo", "全部暂停") :
+            mode == Playback.Pause ? LabelFor("Pause", "Pausar", "暂停此屏") :
+            LabelFor("Keep running", "Seguir animando", "继续运行");
+
+        private static string StartupCommand(bool highPriority)
+        {
+            string exe = "\"" + Application.ExecutablePath + "\"";
+            if (!highPriority) return exe + " --span";
+            // start /high 实测有效（目标进程 class=HIGH）；--high 让进程自己知道要开渲染进程提权
+            return "cmd.exe /c start \"\" /high " + exe + " --span --high";
+        }
+
+        private static string StartupValue()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKey, false))
+                    return key?.GetValue(RunName) as string;
+            }
+            catch { return null; }
+        }
+
+        private static bool AutostartEnabled()
+        {
+            if (StartServiceInstaller.IsInstalled()) return true;
+            string value = StartupValue();
+            return value != null && value.IndexOf(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool AutostartHighPriority()
+        {
+            // 服务本身就以 HIGH_PRIORITY_CLASS 拉起，有服务就等于开了高优先级
+            if (StartServiceInstaller.IsInstalled()) return true;
+            string value = StartupValue();
+            return value != null && value.IndexOf("/high", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static void SetAutostart(bool enable, bool highPriority = false)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKey, true) ??
+                                 Registry.CurrentUser.CreateSubKey(RunKey, true))
+                {
+                    if (enable) key.SetValue(RunName, StartupCommand(highPriority), RegistryValueKind.String);
                     else key.DeleteValue(RunName, false);
                 }
             }
-            catch (Exception ex) { Log.Write("start with Windows: " + ex.Message); }
+            catch (Exception ex) { Log.Write("autostart: " + ex.Message); }
         }
 
-        /// <summary>The first time only: nothing opens when the wallpaper starts, so say where it went.</summary>
-        private void ShowFirstRunHint()
+        /// <summary>
+        /// 高优先级：宿主提一档，同时持续把 msedgewebview2 后代也提上来。
+        /// WebView2 的子进程不会继承父进程的优先级类（显式 CreateProcess flag 才继承），
+        /// 只设宿主对画面没有任何作用 —— 实测宿主 High / renderer 仍是 Normal。
+        /// </summary>
+        private static void ApplyProcessPriority(bool high)
         {
             try
             {
-                string marker = Path.Combine(UserDir, "tray-hint-shown");
-                if (File.Exists(marker)) return;
-                Directory.CreateDirectory(UserDir);
-                File.WriteAllText(marker, "");
-                tray.ShowBalloonTip(8000, Text, LabelFor(
-                    "Cosmo is running as your wallpaper. Right-click this icon for the pause rules, to start it with Windows, or to exit.",
-                    "Cosmo가 배경화면으로 실행 중입니다. 이 아이콘을 우클릭하면 일시정지 규칙, Windows 시작 시 실행, 종료가 있습니다.",
-                    "Cosmo 正在作为壁纸运行。右键单击此图标可设置暂停规则、开机启动或退出。",
-                    "Cosmo se está ejecutando como fondo de pantalla. Haz clic derecho en este icono para las reglas de pausa, iniciar con Windows o salir."),
-                    ToolTipIcon.Info);
+                System.Diagnostics.Process.GetCurrentProcess().PriorityClass =
+                    high ? System.Diagnostics.ProcessPriorityClass.High
+                         : System.Diagnostics.ProcessPriorityClass.Normal;
+                Log.Write("priority: host = " + (high ? "High" : "Normal"));
             }
-            catch (Exception ex) { Log.Write("first-run hint: " + ex.Message); }
+            catch (Exception ex) { Log.Write("priority: " + ex.Message); }
+
+            lock (priorityGate)
+            {
+                priorityPump?.Dispose();
+                priorityPump = null;
+                if (!high) { BoostRenderers(System.Diagnostics.ProcessPriorityClass.Normal); return; }
+                priorityPump = new System.Threading.Timer(
+                    state => BoostRenderers(System.Diagnostics.ProcessPriorityClass.AboveNormal),
+                    null, 0, 2000);
+            }
+        }
+
+        private static System.Threading.Timer priorityPump;
+        private static readonly object priorityGate = new object();
+
+        private const uint TH32CS_SNAPPROCESS = 0x00000002;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct ProcessEntry
+        {
+            public uint dwSize, cntUsage, th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID, cntThreads, th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32FirstW(IntPtr snapshot, ref ProcessEntry entry);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32NextW(IntPtr snapshot, ref ProcessEntry entry);
+        [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "CloseHandle")] static extern bool CloseSnapshot(IntPtr handle);
+
+        /// <summary>把本进程所有 msedgewebview2 后代设成目标档位。Chromium 会自己改，所以由定时器重申。</summary>
+        private static void BoostRenderers(System.Diagnostics.ProcessPriorityClass target)
+        {
+            IntPtr snapshot = IntPtr.Zero;
+            try
+            {
+                snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+                if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1)) return;
+
+                var children = new Dictionary<uint, List<uint>>();
+                var names = new Dictionary<uint, string>();
+                var entry = new ProcessEntry { dwSize = (uint)Marshal.SizeOf(typeof(ProcessEntry)) };
+                if (!Process32FirstW(snapshot, ref entry)) return;
+                do
+                {
+                    names[entry.th32ProcessID] = entry.szExeFile ?? "";
+                    if (!children.TryGetValue(entry.th32ParentProcessID, out var list))
+                        children[entry.th32ParentProcessID] = list = new List<uint>();
+                    list.Add(entry.th32ProcessID);
+                } while (Process32NextW(snapshot, ref entry));
+
+                var queue = new Queue<uint>();
+                var seen = new HashSet<uint>();
+                queue.Enqueue((uint)System.Diagnostics.Process.GetCurrentProcess().Id);
+                int changed = 0;
+                while (queue.Count > 0)
+                {
+                    if (!children.TryGetValue(queue.Dequeue(), out var kids)) continue;
+                    foreach (uint child in kids)
+                    {
+                        if (!seen.Add(child)) continue;
+                        queue.Enqueue(child);
+                        names.TryGetValue(child, out string name);
+                        if (name == null || name.IndexOf("msedgewebview2", StringComparison.OrdinalIgnoreCase) < 0)
+                            continue;
+                        try
+                        {
+                            using (var proc = System.Diagnostics.Process.GetProcessById((int)child))
+                            {
+                                if (proc.PriorityClass == target) continue;
+                                proc.PriorityClass = target;
+                                changed++;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                if (changed > 0) Log.Write("priority: " + changed + " webview2 process(es) -> " + target);
+            }
+            catch (Exception ex) { Log.Write("priority boost: " + ex.Message); }
+            finally
+            {
+                if (snapshot != IntPtr.Zero && snapshot != new IntPtr(-1)) CloseSnapshot(snapshot);
+            }
+        }
+
+        private static bool IsHighPriorityRequested()
+        {
+            if (AutostartHighPriority()) return true;
+            foreach (string arg in Environment.GetCommandLineArgs())
+                if (string.Equals(arg, "--high", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static void SetProcessPriority(bool high) => ApplyProcessPriority(high);
+
+        private static bool ServiceInstalled() => StartServiceInstaller.IsInstalled();
+
+        /// <summary>native 面板上的"设为最高优先级"：立即提优先级 + 装开机服务 + 给明确反馈。</summary>
+        private static void EnableHighPriority()
+        {
+            ApplyProcessPriority(true);
+            SetAutostart(true, true);                       // 服务装不上时的兜底
+            bool ok = StartServiceInstaller.InstallInteractive();
+            if (ok)
+            {
+                SetAutostart(false);                        // 服务接管开机，撤掉重复的 Run 键
+                Log.Write("priority: high priority enabled, boot service installed");
+                Report("已开启最高优先级。\n\n开机服务 CosmoPlayerStart 已装好，下次开机由它拉起；\n当前这次运行也已经立即生效。");
+            }
+            else
+            {
+                Log.Write("priority: high priority enabled via Run key (service not installed)");
+                Report("开机服务没有装上（授权被取消，或被系统策略拦截）。\n\n已改用自启动项 + /high 作为替代，优先级效果相同。");
+            }
+        }
+
+        private static void DisableHighPriority()
+        {
+            ApplyProcessPriority(false);
+            SetAutostart(false);
+            StartServiceInstaller.UninstallInteractive();
+            Log.Write("priority: high priority disabled");
+            Report("已关闭最高优先级，渲染进程恢复默认优先级。");
+        }
+
+        private static void Report(string text)
+        {
+            try
+            {
+                MessageBox.Show(text, "Cosmo Player", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex) { Log.Write("report: " + ex.Message); }
+        }
+
+        private static void LoadSpanSettings()
+        {
+            try
+            {
+                if (!File.Exists(SettingsPath)) return;
+                var lines = File.ReadAllLines(SettingsPath);
+                if (lines.Length > 0 && int.TryParse(lines[0], out int value))
+                    iconOpacity = Math.Max(0, Math.Min(100, value));
+            }
+            catch (Exception ex) { Log.Write("span settings: " + ex.Message); }
+        }
+
+        private static void SaveSpanSettings()
+        {
+            try
+            {
+                Directory.CreateDirectory(UserDir);
+                File.WriteAllLines(SettingsPath, new[] { iconOpacity.ToString() });
+            }
+            catch (Exception ex) { Log.Write("span settings: " + ex.Message); }
+        }
+
+        private static IntPtr FindDesktopIcons()
+        {
+            IntPtr progman = Native.FindWindow("Progman", null);
+            IntPtr defView = progman == IntPtr.Zero ? IntPtr.Zero :
+                Native.FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (defView == IntPtr.Zero)
+            {
+                IntPtr worker = IntPtr.Zero;
+                while ((worker = Native.FindWindowEx(IntPtr.Zero, worker, "WorkerW", null)) != IntPtr.Zero)
+                {
+                    defView = Native.FindWindowEx(worker, IntPtr.Zero, "SHELLDLL_DefView", null);
+                    if (defView != IntPtr.Zero) break;
+                }
+            }
+            return defView == IntPtr.Zero ? IntPtr.Zero :
+                Native.FindWindowEx(defView, IntPtr.Zero, "SysListView32", null);
+        }
+
+        // Cross-process onto DefView from this process; no injection, no explorer worker.
+        // The wallpaper window is a sibling under Progman, so fading DefView leaves it alone.
+        private static void ApplyDesktopIconOpacity(int percent)
+        {
+            try { ZufySetDesktopIconOpacity(Math.Max(0, Math.Min(100, percent))); }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+        }
+
+        private static void RestoreDesktopIcons()
+        {
+            try { ZufyRestoreDesktopIconOpacity(); }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
         }
 
         private Playback[] Rules(Screen screen)
@@ -104,69 +395,208 @@ namespace CosmoPlayer
                     lines.Add(entry.Key + "|" + string.Join("|", entry.Value));
                 File.WriteAllLines(RulesPath, lines);
             }
-            catch (Exception ex) { Log.Write("saving playback rules: " + ex.Message); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, Text); }
         }
 
-        // The wallpaper is on one display (the one the settings panel names; the primary when that
-        // one is not connected) or on all of them as one continuous scene.
-        private bool oneDisplay = true;
-        private string displayName, pendingCover;
-        private static string CoverPath => Path.Combine(UserDir, "span-display.txt");
-
-        private Screen[] SpanScreens()
+        private void OpenDebugSettings()
         {
-            var all = Screen.AllScreens;
-            if (!oneDisplay) return all;
-            return new[] { Array.Find(all, s => s.DeviceName == displayName) ?? Screen.PrimaryScreen };
-        }
+            if (OpenZufySettings()) return;
 
-        private Rectangle SpanBounds() => oneDisplay ? SpanScreens()[0].Bounds : SystemInformation.VirtualScreen;
-
-        /// <summary>The last choice, so the window starts in the right place before the page has loaded.</summary>
-        private void LoadCover()
-        {
-            try
+            if (debugSettings != null && !debugSettings.IsDisposed)
             {
-                if (!File.Exists(CoverPath)) return;
-                var lines = File.ReadAllLines(CoverPath);
-                if (lines.Length > 0) oneDisplay = lines[0] != "all";
-                displayName = lines.Length > 1 && lines[1].Length > 0 ? lines[1] : null;
+                debugSettings.BringToFront();
+                return;
             }
-            catch (Exception ex) { Log.Write("reading display choice: " + ex.Message); }
-        }
 
-        /// <summary>Applies "span:one:&lt;display&gt;" / "span:all:&lt;display&gt;" from the page, between two playback changes.</summary>
-        private void ApplyPendingCover()
-        {
-            if (pendingCover == null || changing || fadingOut) return;
-            var parts = pendingCover.Split(new[] { ':' }, 3);
-            pendingCover = null;
-            if (parts.Length < 2) return;
-            bool one = parts[1] != "all";
-            string name = parts.Length > 2 && parts[2].Length > 0 ? parts[2] : null;
-            bool same = one == oneDisplay && (!one || name == displayName);
-            oneDisplay = one;
-            displayName = name;
-            if (same) return;
-            try
+            var form = new Form
             {
-                Directory.CreateDirectory(UserDir);
-                File.WriteAllLines(CoverPath, new[] { one ? "one" : "all", name ?? "" });
+                Text = "Cosmo 设置",
+                Icon = CosmoIcon(),
+                StartPosition = FormStartPosition.CenterScreen,
+                FormBorderStyle = FormBorderStyle.Sizable,
+                MinimizeBox = false,
+                ShowInTaskbar = true,
+                TopMost = true,
+                ClientSize = new Size(480, 560),
+                AutoScroll = true,
+                BackColor = Color.FromArgb(28, 30, 36),
+                ForeColor = Color.White
+            };
+
+            int y = 16;
+            var opacityLabel = new Label
+            {
+                Text = "桌面图标不透明度",
+                Left = 20, Top = y, Width = 180, Height = 24
+            };
+            var opacityValue = new Label
+            {
+                Text = iconOpacity + "%",
+                Left = 390, Top = y, Width = 70, Height = 24,
+                TextAlign = ContentAlignment.MiddleRight
+            };
+            y += 28;
+            var slider = new TrackBar
+            {
+                Left = 20, Top = y, Width = 440, Height = 45,
+                Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 10,
+                TickFrequency = 10, Value = iconOpacity
+            };
+            slider.ValueChanged += (s, e) =>
+            {
+                iconOpacity = slider.Value;
+                opacityValue.Text = iconOpacity + "%";
+                ApplyDesktopIconOpacity(iconOpacity);
+                SaveSpanSettings();
+            };
+
+            y += 62;
+            var autoCheck = new CheckBox
+            {
+                Text = "开机自启动",
+                Left = 20, Top = y, Width = 140, Height = 28,
+                Checked = AutostartEnabled()
+            };
+            autoCheck.CheckedChanged += (s, e) =>
+            {
+                if (autoCheck.Checked) { SetAutostart(true, AutostartHighPriority()); return; }
+                // 取消开机自启动 = 撤掉 Run 键，服务也要一并卸掉，否则它还在开机时拉起
+                SetAutostart(false);
+                if (!StartServiceInstaller.UninstallInteractive())
+                    Log.Write("autostart: service uninstall failed");
+            };
+            var priorityButton = new Button
+            {
+                Left = 180, Top = y, Width = 280, Height = 32,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(46, 139, 87),
+                ForeColor = Color.White
+            };
+            priorityButton.FlatAppearance.BorderSize = 0;
+            Action refreshPriority = () => priorityButton.Text =
+                AutostartHighPriority() ? "移除最高优先级" : "设为最高优先级";
+            refreshPriority();
+            priorityButton.Click += (s, e) =>
+            {
+                bool high = !AutostartHighPriority();
+                if (high)
+                {
+                    // 立即生效，不必等重启
+                    ApplyProcessPriority(true);
+                    // 兜底：服务装不上时靠 Run 键 /high，行为一致
+                    SetAutostart(true, true);
+                    autoCheck.Checked = true;
+
+                    bool installed = StartServiceInstaller.InstallInteractive();
+                    if (installed)
+                    {
+                        // 服务已经在开机时拉起，Run 键就是重复来源，撤掉
+                        SetAutostart(false);
+                        Log.Write("priority: boot service installed, Run key removed");
+                        MessageBox.Show(form,
+                            "已安装开机服务 CosmoPlayerStart。\n下次开机由它以高优先级拉起，当前实例已生效。",
+                            "Cosmo Player", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    else
+                    {
+                        Log.Write("priority: boot service not installed, keeping Run key /high");
+                        MessageBox.Show(form,
+                            "开机服务没有装上（UAC 被取消，或被系统策略拦截）。\n已改用自启动项 + /high 作为替代，效果相同。",
+                            "Cosmo Player", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+                else
+                {
+                    ApplyProcessPriority(false);
+                    SetAutostart(false);
+                    if (!StartServiceInstaller.UninstallInteractive())
+                        Log.Write("priority: service uninstall failed");
+                }
+                refreshPriority();
+            };
+
+            y += 52;
+            form.Controls.AddRange(new Control[] { opacityLabel, opacityValue, slider, autoCheck, priorityButton });
+            form.Controls.Add(new Label
+            {
+                Text = "桌面图标透明度立即生效，退出 Cosmo 后自动恢复。",
+                Left = 20, Top = y, Width = 440, Height = 24,
+                ForeColor = Color.FromArgb(180, 185, 195)
+            });
+            y += 38;
+
+            form.Controls.Add(new Label
+            {
+                Text = "播放规则（与托盘菜单相同）",
+                Left = 20, Top = y, Width = 440, Height = 24,
+                ForeColor = Color.FromArgb(150, 190, 255)
+            });
+            y += 30;
+
+            foreach (int kind in new[] { 0, 1, 2 })
+            {
+                int k = kind;
+                string groupName = k == 2 ? "全屏 · 浏览器和视频" :
+                    k == 1 ? "全屏 · 游戏和其他应用" : "最大化窗口";
+                form.Controls.Add(new Label
+                {
+                    Text = groupName,
+                    Left = 20, Top = y, Width = 440, Height = 22,
+                    ForeColor = Color.FromArgb(210, 215, 225)
+                });
+                y += 24;
+                foreach (var screen in Screen.AllScreens)
+                {
+                    var pair = Rules(screen);
+                    form.Controls.Add(new Label
+                    {
+                        Text = screen.DeviceName.Split('\\').Last() + " · " + screen.Bounds.Width + "×" + screen.Bounds.Height,
+                        Left = 28, Top = y + 4, Width = 230, Height = 26
+                    });
+                    var combo = new ComboBox
+                    {
+                        Left = 270, Top = y, Width = 190, Height = 28,
+                        DropDownStyle = ComboBoxStyle.DropDownList
+                    };
+                    foreach (Playback mode in Enum.GetValues(typeof(Playback))) combo.Items.Add(Caption(mode));
+                    combo.SelectedIndex = (int)pair[k];
+                    combo.SelectedIndexChanged += (s, e) =>
+                    {
+                        pair[k] = (Playback)combo.SelectedIndex;
+                        SaveRules();
+                    };
+                    form.Controls.Add(combo);
+                    y += 34;
+                }
+                y += 10;
             }
-            catch (Exception ex) { Log.Write("saving display choice: " + ex.Message); }
-            Log.Write("wallpaper covers: " + (one ? (name ?? "the primary display") : "all displays"));
-            // Still frames and the current playback state belong to the old layout.
-            foreach (var box in covers.Values) box.Dispose();
-            covers.Clear();
-            candidate = current = null;
-            lastDisplays = null;
-            if (!span || !IsHandleCreated) return;
-            DesktopLayer.Fit(Handle, SpanBounds());
-            if (web?.CoreWebView2 != null) SendDisplays();
+
+            var exitButton = new Button
+            {
+                Text = "退出 Cosmo",
+                Left = 20, Top = y + 8, Width = 440, Height = 34,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(150, 55, 55),
+                ForeColor = Color.White
+            };
+            exitButton.FlatAppearance.BorderSize = 0;
+            exitButton.Click += (s, e) => Close();
+            form.Controls.Add(exitButton);
+
+            form.FormClosed += (s, e) => debugSettings = null;
+            debugSettings = form;
+            form.Show();
         }
 
         private void ConfigurePlayback(ContextMenuStrip menu)
         {
+            LoadSpanSettings();
+            // 开机时服务在 explorer 刚起来就拉起壁纸，SysListView32 往往还没创建。
+            // native 的 SetIconAlpha 找不到列表就直接返回（不注入、不重试），
+            // 所以这里必须等桌面图标窗口出现再打 alpha，不能只试一次。
+            _ = ApplyIconOpacityWhenReadyAsync("startup");
+            if (IsHighPriorityRequested()) ApplyProcessPriority(true);
+
             try
             {
                 var lines = File.Exists(RulesPath) ? File.ReadAllLines(RulesPath) : new string[0];
@@ -188,22 +618,33 @@ namespace CosmoPlayer
             }
             catch (Exception ex) { Log.Write("reading playback rules: " + ex.Message); }
 
-            // The last three entries stay; the rule groups above them are rebuilt each time the menu opens.
-            var autostart = new ToolStripMenuItem(LabelFor("Start with Windows", "Windows 시작 시 실행", "开机时启动", "Iniciar con Windows"));
-            autostart.Click += (s, e) => SetStartsWithWindows(!StartsWithWindows());
+            menu.Items.Add(LabelFor("Settings...", "Ajustes...", "设置..."), null, (s, e) => OpenDebugSettings());
+
+            var auto = new ToolStripMenuItem(LabelFor("Start with Windows", "Iniciar con Windows", "开机自启动"))
+            {
+                Checked = AutostartEnabled()
+            };
+            auto.Click += (s, e) =>
+            {
+                bool enable = !AutostartEnabled();
+                SetAutostart(enable);
+                auto.Checked = AutostartEnabled();
+            };
+            menu.Items.Add(auto);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(autostart);
-            menu.Items.Add(LabelFor("Exit Cosmo", "Cosmo 종료", "退出 Cosmo", "Salir de Cosmo"), null, (s, e) => Close());
+            menu.Items.Add(LabelFor("Exit Cosmo", "Salir de Cosmo", "退出 Cosmo"), null, (s, e) => Close());
+
+            var dynamicItems = new List<ToolStripItem>();
             menu.Opening += (s, e) =>
             {
-                autostart.Checked = StartsWithWindows();
-                while (menu.Items.Count > 3) { var old = menu.Items[0]; menu.Items.RemoveAt(0); old.Dispose(); }
+                foreach (var old in dynamicItems) { menu.Items.Remove(old); old.Dispose(); }
+                dynamicItems.Clear();
+                auto.Checked = AutostartEnabled();
                 foreach (int kind in new[] { 0, 1, 2 })
                 {
-                    var group = new ToolStripMenuItem(
-                        kind == 2 ? LabelFor("Full screen · browsers and video", "전체 화면 · 브라우저와 영상", "全屏 · 浏览器和视频", "Pantalla completa · navegadores y video") :
-                        kind == 1 ? LabelFor("Full screen · games and other apps", "전체 화면 · 게임과 기타 앱", "全屏 · 游戏和其他应用", "Pantalla completa · juegos y otras apps") :
-                        LabelFor("Maximized window", "최대화된 창", "最大化窗口", "Ventana maximizada"));
+                    var group = new ToolStripMenuItem(kind == 2 ? LabelFor("Full screen · browsers and video", "Pantalla completa · navegadores y video", "全屏 · 浏览器和视频") :
+                        kind == 1 ? LabelFor("Full screen · games and other apps", "Pantalla completa · juegos y otras apps", "全屏 · 游戏和其他应用") :
+                        LabelFor("Maximized window", "Ventana maximizada", "最大化窗口"));
                     foreach (var screen in Screen.AllScreens)
                     {
                         var pair = Rules(screen);
@@ -217,7 +658,8 @@ namespace CosmoPlayer
                         }
                         group.DropDownItems.Add(display);
                     }
-                    menu.Items.Insert(kind, group);
+                    menu.Items.Insert(menu.Items.Count - 1, group);
+                    dynamicItems.Add(group);
                 }
             };
         }
@@ -277,6 +719,8 @@ namespace CosmoPlayer
             }
             Native.ShowWindow(Handle, 0);
             DwmFlush();
+            if (debugSettings != null && !debugSettings.IsDisposed) debugSettings.Close();
+            RestoreDesktopIcons();
             exitReady = true;
             if (e.Cancel) Close();
         }
@@ -336,12 +780,119 @@ namespace CosmoPlayer
             firstFrame = false;
         }
 
+        // Wallpaper Engine survives an Explorer restart because it treats the render surface as
+        // disposable: when the desktop host disappears, it creates the window and the device
+        // again instead of expecting the old ones to come back. Windows gives us no choice -
+        // destroying the WorkerW destroys every child, and a dead child means a dead controller.
+        private bool recovering;
+
+        /// <summary>
+        /// The alpha is applied from this process straight onto SHELLDLL_DefView, so there is
+        /// no per-explorer worker to lose. Wait for the desktop tree to exist, apply once, then
+        /// let the 500 ms pump keep it in place (new DefView after a restart included).
+        /// </summary>
+        private async Task ApplyIconOpacityWhenReadyAsync(string tag)
+        {
+            for (int i = 0; i < 120 && !IsDisposed; i++)
+            {
+                if (FindDesktopIcons() != IntPtr.Zero)
+                {
+                    await Task.Run(() => ApplyDesktopIconOpacity(iconOpacity));
+                    StartIconOpacityPump();
+                    Log.Write("icon opacity " + tag + ": " + iconOpacity + "% (attempt " + (i + 1) + ")");
+                    return;
+                }
+                await Task.Delay(500);
+            }
+            if (IsDisposed) return;
+            // No list view yet. Applying is still harmless (native resolves the
+            // DefView itself), and the pump keeps retrying every 500 ms.
+            await Task.Run(() => ApplyDesktopIconOpacity(iconOpacity));
+            StartIconOpacityPump();
+            Log.Write("icon opacity " + tag + ": list view not up yet, tick will retry");
+        }
+
+        private static System.Threading.Timer iconPump;
+        private static int iconPumpOn;
+
+        // Same shape as WE's refresh: no per-explorer state, so a restart needs no
+        // recovery step - the tick lands on the new DefView on its own. Costs two
+        // Get calls when the alpha is already right.
+        private static void StartIconOpacityPump()
+        {
+            if (System.Threading.Interlocked.Exchange(ref iconPumpOn, 1) != 0) return;
+            iconPump = new System.Threading.Timer(_ =>
+            {
+                try { TickDesktopIconOpacity(); }
+                catch (DllNotFoundException) { }
+                catch (EntryPointNotFoundException) { }
+            }, null, 0, 500);
+        }
+
+
+        private async Task ReinjectIconOpacityAsync()
+        {
+            await ApplyIconOpacityWhenReadyAsync("after explorer restart");
+        }
+
+        /// <summary>Explorer restarted: rebuild the window host and the renderer that died with it.</summary>
+        private async Task RecoverDesktopAsync()
+        {
+            if (recovering || IsDisposed) return;
+            recovering = true;
+            try
+            {
+                Log.Write("desktop host gone (explorer restart?), rebuilding");
+                DesktopLayer.Reset();
+
+                // The control's window died together with the parent. Drop it before anything
+                // touches it again, otherwise the stale controller throws on every repaint.
+                var dead = web;
+                web = null;
+                if (dead != null)
+                {
+                    try { Controls.Remove(dead); } catch { }
+                    try { dead.Dispose(); } catch { }
+                }
+
+                // Everything below is rebuilt by UpdatePlayback once the host is back.
+                isPaused = false; pageReady = false; firstFrame = true;
+                current = candidate = null; controlRects = null;
+                desktopInput?.Dispose(); desktopInput = null;
+                // Freeze snapshots were children of the window that just died.
+                foreach (var cover in covers.Values) { try { cover.Dispose(); } catch { } }
+                covers.Clear();
+                changing = fadingOut = false;
+
+                bool attached = false;
+                for (int i = 0; i < 40 && !IsDisposed; i++)
+                {
+                    if (DesktopLayer.Attach(Handle)) { attached = true; break; }
+                    await Task.Delay(150);
+                }
+                if (IsDisposed) return;
+                if (!attached)
+                {
+                    Log.Write("gave up: no desktop host 6 s after the restart");
+                    Close();
+                    return;
+                }
+                Native.ShowWindow(Handle, 4);
+                DesktopLayer.Fit(Handle);
+                Log.Write("re-attached to the new desktop host");
+                await ReinjectIconOpacityAsync();
+                await UpdatePlayback();
+            }
+            catch (Exception ex) { Log.Write("desktop recovery failed: " + ex.Message); }
+            finally { recovering = false; }
+        }
+
         private async Task UpdatePlayback()
         {
             if (changing || fadingOut || tray.ContextMenuStrip.Visible) return;
-            var screens = SpanScreens();
+            var screens = Screen.AllScreens;
             var modes = Evaluate(screens);
-            var desktop = SpanBounds();
+            var desktop = SystemInformation.VirtualScreen;
             var areas = screens.Select(s => { var r = s.Bounds; r.Offset(-desktop.X, -desktop.Y); return r; }).ToArray();
             string key = string.Join(";", screens.Select((s, i) => s.DeviceName + areas[i] + modes[i]));
             if (candidate != key) { candidate = key; return; }
@@ -383,7 +934,7 @@ namespace CosmoPlayer
                         Controls.Add(web);
                         web.SendToBack();
                         Native.ShowWindow(Handle, 4);
-                        DesktopLayer.Fit(Handle, SpanBounds());
+                        DesktopLayer.Fit(Handle);
                     }
                     if (web.CoreWebView2 == null)
                     {
@@ -425,8 +976,11 @@ namespace CosmoPlayer
                     }
                 }
                 current = key;
-                tray.Text = "Cosmo · " + (stop ? Caption(Playback.Stop) : keep.Length == 0 ?
-                    Caption(Playback.Run) : Caption(Playback.Pause) + " " + keep.Length + "/" + screens.Length);
+                // Hover text is just the product name while everything runs; the mode
+                // suffix only shows up when it actually carries information.
+                tray.Text = stop ? "Cosmo · " + Caption(Playback.Stop)
+                    : keep.Length == 0 ? "Cosmo"
+                    : "Cosmo · " + Caption(Playback.Pause) + " " + keep.Length + "/" + screens.Length;
                 Log.Write("span playback: " + string.Join("/", modes) + "; snapshots=" + covers.Count);
             }
             catch (Exception ex)
@@ -506,5 +1060,17 @@ namespace CosmoPlayer
 
         private static bool Covers(RECT r, Rectangle b) =>
             r.Left <= b.Left && r.Right >= b.Right && r.Top <= b.Top && r.Bottom >= b.Bottom;
+    }
+
+    internal static partial class Native
+    {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "FindWindowW")]
+        internal static extern IntPtr FindWindow(string className, string windowName);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "FindWindowExW")]
+        internal static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string className, string windowName);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+        internal static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     }
 }

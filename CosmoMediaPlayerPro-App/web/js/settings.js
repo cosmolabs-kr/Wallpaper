@@ -72,9 +72,24 @@ window.CosmoSettings = (function () {
     autogain: { t: 'b', d: true },
 
     lyrics: { t: 'b', d: true },
-    lyricssize: { t: 's', d: 100, min: 50, max: 200, step: 5, u: '%', need: 'lyrics' },
+    lyricsmore: { t: 'b', d: false, need: 'lyrics' },
+    lyricslines: { t: 's', d: 4, min: 2, max: 10, step: 1, u: '', need: 'lyricsmore' },
+    lyricsgap: { t: 's', d: 28, min: 0, max: 100, step: 1, u: '', need: 'lyricsmore' },
+    lyricsfont: { t: 'c', d: 'default', o: ['default', 'yahei', 'hei', 'song', 'kai', 'mono'], need: 'lyrics' },
+    lyricssize: { t: 's', d: 27, min: 14, max: 64, step: 1, u: '', need: 'lyrics' },
+    lyricsweight: { t: 'c', d: 'normal', o: ['light', 'normal', 'bold', 'heavy'], need: 'lyrics' },
+    lyricsstroke: { t: 'c', d: 'none', o: ['none', 'thin', 'thick'], need: 'lyrics' },
+    lyricsx: { t: 's', d: 50, min: 0, max: 100, step: 1, u: '%', need: 'lyrics' },
     lyricsy: { t: 's', d: 84, min: 0, max: 100, step: 1, u: '%', need: 'lyrics' },
     lyricsoffset: { t: 's', d: 0, min: -5, max: 5, step: 0.1, u: 's', signed: true, need: 'lyrics' },
+    lyricscustom: { t: 'b', d: false, need: 'lyrics' },
+    lyricssung: { t: 'sw', d: '0.92 0.92 0.95', need: 'lyricscustom', syncTo: 'lyrichuesung',
+      o: ['1 0.36 0.36', '1 0.58 0.26', '1 0.8 0.3', '0.55 0.85 0.4', '0.25 0.8 0.7', '0.3 0.55 1', '0.5 0.45 1', '0.75 0.45 1', '1 0.45 0.75', '0.05 0.05 0.05', '1 1 1'] },
+    lyricunsung: { t: 'sw', d: '0.45 0.47 0.52', need: 'lyricscustom', syncTo: 'lyrichueunsung',
+      o: ['0.55 0.2 0.2', '0.55 0.32 0.16', '0.55 0.45 0.18', '0.28 0.48 0.24', '0.16 0.46 0.42', '0.18 0.32 0.55', '0.3 0.25 0.55', '0.42 0.26 0.55', '0.15 0.15 0.18', '0.85 0.85 0.88'] },
+    lyrichuesung: { t: 's', d: 210, min: 0, max: 360, step: 5, u: '°', hue: true, need: 'lyricscustom', syncSwatch: 'lyricssung' },
+    lyrichueunsung: { t: 's', d: 220, min: 0, max: 360, step: 5, u: '°', hue: true, need: 'lyricscustom', syncSwatch: 'lyricunsung' },
+    lyricsbilingual: { t: 'b', d: false, need: 'lyrics' },
 
     showclock: { t: 'b', d: true },
     clock24h: { t: 'b', d: true, need: 'showclock' },
@@ -89,7 +104,23 @@ window.CosmoSettings = (function () {
     trackinfo: { t: 'b', d: true },
     hdcover: { t: 'b', d: true, need: 'trackinfo' },
     fpslimit: { t: 'c', d: '0', o: ['0', '60', '30'] },
-    uiscale: { t: 's', d: 90, min: 80, max: 140, step: 5, u: '%' }
+    uiscale: { t: 's', d: 90, min: 80, max: 140, step: 5, u: '%' },
+    /* 独立设置齿轮：播放器隐藏时才启用，位置/大小可调。 */
+    cornergearsize: { t: 's', d: 200, min: 50, max: 200, step: 5, u: '%' },
+    cornergearx: { t: 's', d: 100, min: 0, max: 100, step: 1, u: '%' },
+    cornergeary: { t: 's', d: 100, min: 0, max: 100, step: 1, u: '%' },
+
+       5 行读数各自开关，但位置/大小是整框的（和时钟一致）。 */
+    cooler: { t: 'b', d: true },
+    coolertemp: { t: 'b', d: true, need: 'cooler' },
+    coolerfan: { t: 'b', d: true, need: 'cooler' },
+    coolerload: { t: 'b', d: true, need: 'cooler' },
+    coolerpower: { t: 'b', d: false, need: 'cooler' },
+    coolerclock: { t: 'b', d: false, need: 'cooler' },
+    coolersize: { t: 's', d: 100, min: 50, max: 200, step: 5, u: '%', need: 'cooler' },
+    coolerx: { t: 's', d: 6, min: 0, max: 100, step: 1, u: '%', need: 'cooler' },
+    coolery: { t: 's', d: 100, min: 0, max: 100, step: 1, u: '%', need: 'cooler' },
+    coolerglass: { t: 'b', d: false, need: 'cooler' }
   };
 
   /* Tabs follow what is on the screen. A '#name' row is a line of small print. */
@@ -103,9 +134,15 @@ window.CosmoSettings = (function () {
     { id: 'char', rows: ['character', 'charwind', 'charnod', 'charlight', 'charblink', 'chareq', '#char'] },
     { id: 'player', rows: ['playerscale', 'playerx', 'playery', 'playerstyle', 'showvinyl', 'showtimeline', 'glassblur', 'glassopacity', 'hideidle', 'hidepaused'] },
     { id: 'audio', rows: ['showspectrum', 'spectrumstyle', 'analyzer', 'analyzerlayout', 'audioreact', 'autogain'] },
-    { id: 'lyrics', rows: ['lyrics', 'lyricssize', 'lyricsy', 'lyricsoffset', '#lyrics'] },
+    { id: 'lyrics', subs: [
+      { id: 'style', rows: ['lyrics', 'lyricsmore', 'lyricslines', 'lyricsgap', 'lyricsx', 'lyricsy', 'lyricsoffset', 'lyricsbilingual', '#lyrics'] },
+      { id: 'color', rows: ['lyricscustom', 'lyricssung', 'lyricunsung', 'lyrichuesung', 'lyrichueunsung'] },
+      { id: 'font', rows: ['lyricsfont', 'lyricssize', 'lyricsweight', 'lyricsstroke'] }
+    ] },
     { id: 'clock', rows: ['showclock', 'clock24h', 'clockdate', 'clocksize', 'clockx', 'clocky', 'clockfont', 'clockglass'] },
-    { id: 'general', rows: ['language', 'trackinfo', 'hdcover', 'fpslimit', 'uiscale', '#general', '#github'] }
+    { id: 'general', subs: [
+      { id: 'common', rows: ['language', 'trackinfo', 'hdcover', 'fpslimit', 'uiscale', 'cornergearsize', 'cornergearx', 'cornergeary', '#general', '#github'] }
+    ] }
   ];
 
   /* App Edition: there is no Wallpaper Engine option list, so the picture is chosen here (the host
@@ -113,19 +150,17 @@ window.CosmoSettings = (function () {
   if (APP) {
     DEF.bgimage = { t: 'f', d: '' };
     DEF.bgdim.need = DEF.bgblur.need = 'bgimage';
-    // 'auto': a newer release is downloaded, checked and installed, and the program restarts;
-    // 'notify': a dot on the gear and a button in this panel; 'off': GitHub is not asked at all.
-    DEF.updatemode = { t: 'c', d: 'auto', o: ['auto', 'notify', 'off'] };
     TABS[0].subs[3].rows = ['bgimage', 'bgdim', 'bgblur', '#imageApp'];
-    TABS[6].rows = ['language', 'trackinfo', 'hdcover', 'updatemode', 'fpslimit', 'uiscale', '#generalApp'];
+    // subs[0] 是水冷，通用在 subs[1]
+    TABS[6].subs[1].rows = ['language', 'trackinfo', 'hdcover', 'fpslimit', 'uiscale', 'cornergearsize', 'cornergearx', 'cornergeary'];
   }
 
   /* ───────── Words ───────── */
   var L = {
     en: {
       title: 'Settings', close: 'Close', resetTab: 'Reset this tab', resetAll: 'Reset everything', again: 'Click again to reset', reset: 'Back to default',
-      tab: { bg: 'Background', char: 'Character', player: 'Player', audio: 'Analyzer', lyrics: 'Lyrics', clock: 'Clock', general: 'General' },
-      sub: { style: 'Style', color: 'Colors', fx: 'Effects', image: 'Image' },
+      tab: { bg: 'Background', char: 'Character', player: 'Player', audio: 'Analyzer', lyrics: 'Lyrics', clock: 'Clock', general: 'Features' },
+      sub: { style: 'Style', color: 'Colors', font: 'Font', fx: 'Effects', image: 'Image', common: 'General', cooler: 'Cooler' },
       k: {
         bgstyle: 'Background style', flowintensity: 'Motion', flowspeed: 'Speed', bgscale: 'Pattern size', bgangle: 'Direction', mouseinteract: 'Reacts to the mouse',
         bgpalette: 'Palette', bghue: 'Hue', colormood: 'Mood', idletheme: 'When nothing plays', fixedaccent: 'Fixed accent color', accentcolor: 'Accent color',
@@ -135,9 +170,17 @@ window.CosmoSettings = (function () {
         playerscale: 'Size', playerx: 'Position X', playery: 'Position Y', playerstyle: 'Shape', showvinyl: 'Vinyl disc', showtimeline: 'Progress bar',
         glassblur: 'Glass blur', glassopacity: 'Glass opacity', hideidle: 'Hide when nothing plays', hidepaused: 'Hide while paused',
         showspectrum: 'Spectrum on the card', spectrumstyle: 'Spectrum style', analyzer: 'Analyzer panel', analyzerlayout: 'Panel layout', audioreact: 'Audio reactivity', autogain: 'Auto gain',
-        lyrics: 'Karaoke lyrics', lyricssize: 'Size', lyricsy: 'Position Y', lyricsoffset: 'Timing',
+        lyrics: 'Karaoke lyrics', lyricsfont: 'Font', lyricssize: 'Size', lyricsweight: 'Weight', lyricsstroke: 'Outline',
+        lyricsmore: 'Show more lyrics', lyricslines: 'Lines shown', lyricsgap: 'Line spacing', lyricsx: 'Position X',
+        lyricsy: 'Position Y', lyricsoffset: 'Timing',
+        lyricscustom: 'Custom lyric colors', lyricssung: 'Sung color', lyricunsung: 'Unsung color',
+        lyrichuesung: 'Sung hue', lyrichueunsung: 'Unsung hue',
+        lyricsbilingual: 'Show translation',
         showclock: 'Show clock', clock24h: '24-hour clock', clockdate: 'Date', clocksize: 'Size', clockx: 'Position X', clocky: 'Position Y', clockfont: 'Font', clockglass: 'Glass box',
-        language: 'Language', trackinfo: 'Online track info', hdcover: 'HD cover', fpslimit: 'Frame rate', uiscale: 'Settings size'
+        language: 'Language', trackinfo: 'Online track info', hdcover: 'HD cover', fpslimit: 'Frame rate', uiscale: 'Settings size',
+        cornergearsize: 'Corner gear size', cornergearx: 'Corner gear X', cornergeary: 'Corner gear Y',
+        coolerload: 'CPU usage', coolerpower: 'CPU power', coolerclock: 'CPU clock', coolersize: 'Size', coolerx: 'Position X',
+        coolery: 'Position Y', coolerglass: 'Glass box'
       },
       o: {
         'bgstyle:silk': 'Silk', 'bgstyle:aurora': 'Aurora', 'bgstyle:bloom': 'Bloom', 'bgstyle:waves': 'Waves', 'bgstyle:nebula': 'Nebula', 'bgstyle:gradient': 'Gradient',
@@ -149,6 +192,9 @@ window.CosmoSettings = (function () {
         'spectrumstyle:bars': 'Bars', 'spectrumstyle:mirror': 'Mirror', 'spectrumstyle:wave': 'Wave', 'spectrumstyle:dots': 'Dots',
         'analyzerlayout:full': 'Full', 'analyzerlayout:simple': 'Simple', 'analyzerlayout:spectrum': 'Spectrum',
         'clockfont:default': 'Thin', 'clockfont:rounded': 'Bold', 'clockfont:condensed': 'Narrow', 'clockfont:mono': 'Mono', 'clockfont:serif': 'Serif',
+        'lyricsfont:default': 'Default', 'lyricsfont:yahei': 'YaHei', 'lyricsfont:hei': 'Hei', 'lyricsfont:song': 'Song', 'lyricsfont:kai': 'Kai', 'lyricsfont:mono': 'Mono',
+        'lyricsweight:light': 'Light', 'lyricsweight:normal': 'Regular', 'lyricsweight:bold': 'Bold', 'lyricsweight:heavy': 'Heavy',
+        'lyricsstroke:none': 'None', 'lyricsstroke:thin': 'Thin', 'lyricsstroke:thick': 'Thick',
         'language:auto': 'Auto', 'language:en': 'English', 'language:ko': '한국어', 'language:zh': '中文',
         'fpslimit:0': 'No limit', 'fpslimit:60': '60', 'fpslimit:30': '30'
       },
@@ -156,14 +202,14 @@ window.CosmoSettings = (function () {
         imageOn: 'Your own picture is the background now. The styles and effects of the other pages come back when it is cleared.',
         imageOff: 'Choose your own picture with "Custom background image" in Wallpaper Engine\'s options. It replaces the animated background; the character can stand in front of it.',
         char: 'While music plays she closes her eyes and nods to the beat. She stands in front of any background, also your own picture.',
-        lyrics: 'Lyrics are looked up on lrclib.net by title and artist.',
+        lyrics: 'Lyrics use a local "Title - Artist.lrc" file first, then NetEase / Kugou through the host app, then lrclib.net. Put your own .lrc files in the lyrics folder. Turn on "Custom lyric colors" to pick the sung and unsung colors separately.',
         general: 'Online track info asks iTunes and Deezer by title and artist. These settings are kept on this PC; an option changed in Wallpaper Engine afterwards takes over.'
       }
     },
     ko: {
       title: '설정', close: '닫기', resetTab: '이 탭 초기화', resetAll: '모두 초기화', again: '한 번 더 누르면 초기화', reset: '기본값으로',
-      tab: { bg: '배경', char: '캐릭터', player: '플레이어', audio: '분석', lyrics: '가사', clock: '시계', general: '일반' },
-      sub: { style: '스타일', color: '색상', fx: '효과', image: '이미지' },
+      tab: { bg: '배경', char: '캐릭터', player: '플레이어', audio: '분석', lyrics: '가사', clock: '시계', general: '기능' },
+      sub: { style: '스타일', color: '색상', font: '글꼴', fx: '효과', image: '이미지', common: '일반', cooler: '수랭' },
       k: {
         bgstyle: '배경 스타일', flowintensity: '움직임 세기', flowspeed: '속도', bgscale: '무늬 크기', bgangle: '방향', mouseinteract: '마우스 반응',
         bgpalette: '색 팔레트', bghue: '색상(Hue)', colormood: '색 분위기', idletheme: '재생 중이 아닐 때', fixedaccent: '강조색 고정', accentcolor: '강조색',
@@ -173,9 +219,17 @@ window.CosmoSettings = (function () {
         playerscale: '크기', playerx: '가로 위치', playery: '세로 위치', playerstyle: '모양', showvinyl: '바이닐 디스크', showtimeline: '진행 막대',
         glassblur: '유리 흐림', glassopacity: '유리 불투명도', hideidle: '음악 없으면 숨김', hidepaused: '일시정지 때도 숨김',
         showspectrum: '카드 스펙트럼', spectrumstyle: '스펙트럼 모양', analyzer: '분석 패널', analyzerlayout: '패널 구성', audioreact: '소리 반응', autogain: '자동 음량 보정',
-        lyrics: '노래방 가사', lyricssize: '크기', lyricsy: '세로 위치', lyricsoffset: '싱크 조정',
+        lyrics: '노래방 가사', lyricsfont: '글꼴', lyricssize: '크기', lyricsweight: '굵기', lyricsstroke: '외곽선',
+        lyricsmore: '가사 더 보기', lyricslines: '표시 줄 수', lyricsgap: '줄 간격', lyricsx: '가로 위치',
+        lyricsy: '세로 위치', lyricsoffset: '싱크 조정',
+        lyricscustom: '사용자 지정 가사 색상', lyricssung: '불린 가사 색상', lyricunsung: '안 불린 가사 색상',
+        lyrichuesung: '불린 색상', lyrichueunsung: '안 불린 색상',
+        lyricsbilingual: '번역 표시',
         showclock: '시계 표시', clock24h: '24시간제', clockdate: '날짜', clocksize: '크기', clockx: '가로 위치', clocky: '세로 위치', clockfont: '글꼴', clockglass: '유리 상자',
-        language: '언어', trackinfo: '온라인 곡 정보', hdcover: '고화질 커버', fpslimit: '프레임 제한', uiscale: '설정창 크기'
+        language: '언어', trackinfo: '온라인 곡 정보', hdcover: '고화질 커버', fpslimit: '프레임 제한', uiscale: '설정창 크기',
+        cornergearsize: '모서리 톱니 크기', cornergearx: '모서리 톱니 X', cornergeary: '모서리 톱니 Y',
+        coolerload: 'CPU 사용률', coolerpower: 'CPU 전력', coolerclock: 'CPU 클럭', coolersize: '크기', coolerx: '가로 위치',
+        coolery: '세로 위치', coolerglass: '유리 상자'
       },
       o: {
         'bgstyle:silk': '실크', 'bgstyle:aurora': '오로라', 'bgstyle:bloom': '블룸', 'bgstyle:waves': '웨이브', 'bgstyle:nebula': '네뷸라', 'bgstyle:gradient': '그라디언트',
@@ -187,6 +241,9 @@ window.CosmoSettings = (function () {
         'spectrumstyle:bars': '막대', 'spectrumstyle:mirror': '대칭', 'spectrumstyle:wave': '물결', 'spectrumstyle:dots': '점',
         'analyzerlayout:full': '전체', 'analyzerlayout:simple': '간단', 'analyzerlayout:spectrum': '스펙트럼',
         'clockfont:default': '얇게', 'clockfont:rounded': '굵게', 'clockfont:condensed': '좁게', 'clockfont:mono': '고정폭', 'clockfont:serif': '세리프',
+        'lyricsfont:default': '기본', 'lyricsfont:yahei': '야헤이', 'lyricsfont:hei': '헤이', 'lyricsfont:song': '송', 'lyricsfont:kai': '카이', 'lyricsfont:mono': '고정폭',
+        'lyricsweight:light': '얇게', 'lyricsweight:normal': '보통', 'lyricsweight:bold': '굵게', 'lyricsweight:heavy': '매우 굵게',
+        'lyricsstroke:none': '없음', 'lyricsstroke:thin': '가늘게', 'lyricsstroke:thick': '굵게',
         'language:auto': '자동', 'language:en': 'English', 'language:ko': '한국어', 'language:zh': '中文',
         'fpslimit:0': '제한 없음', 'fpslimit:60': '60', 'fpslimit:30': '30'
       },
@@ -194,14 +251,14 @@ window.CosmoSettings = (function () {
         imageOn: '지금은 사용자 이미지가 배경입니다. 이미지를 비우면 다른 페이지의 스타일과 효과가 다시 보입니다.',
         imageOff: '사용자 이미지는 Wallpaper Engine 옵션의 "사용자 배경 이미지"에서 고릅니다. 움직이는 배경 대신 쓰이며, 캐릭터는 그 앞에 설 수 있습니다.',
         char: '음악이 나오면 눈을 감고 비트에 맞춰 끄덕입니다. 어떤 배경 위에도, 사용자 이미지 위에도 설 수 있습니다.',
-        lyrics: '가사는 lrclib.net에서 제목과 가수로 찾습니다.',
+        lyrics: '가사는 로컬 "제목 - 가수.lrc" 파일, 호스트 앱을 통한 NetEase / Kugou, lrclib.net 순으로 찾습니다. 직접 만든 .lrc 파일은 lyrics 폴더에 넣으세요. "사용자 지정 가사 색상"을 켜면 불린/안 불린 색상을 각각 고를 수 있습니다.',
         general: '온라인 곡 정보는 제목과 가수로 iTunes와 Deezer에 물어봅니다. 여기서 바꾼 설정은 이 PC에 저장되며, 그 뒤에 Wallpaper Engine 옵션에서 바꾼 항목은 그 값이 적용됩니다.'
       }
     },
     zh: {
       title: '设置', close: '关闭', resetTab: '重置此页', resetAll: '全部重置', again: '再点一次即重置', reset: '恢复默认',
-      tab: { bg: '背景', char: '角色', player: '播放器', audio: '分析', lyrics: '歌词', clock: '时钟', general: '通用' },
-      sub: { style: '样式', color: '颜色', fx: '效果', image: '图片' },
+      tab: { bg: '背景', char: '角色', player: '播放器', audio: '分析', lyrics: '歌词', clock: '时钟', general: '功能' },
+      sub: { style: '样式', color: '颜色', font: '字体', fx: '效果', image: '图片', common: '通用', cooler: '水冷' },
       k: {
         bgstyle: '背景样式', flowintensity: '动态强度', flowspeed: '速度', bgscale: '图案大小', bgangle: '方向', mouseinteract: '鼠标互动',
         bgpalette: '调色板', bghue: '色相', colormood: '色彩氛围', idletheme: '无播放时', fixedaccent: '固定强调色', accentcolor: '强调色',
@@ -211,9 +268,17 @@ window.CosmoSettings = (function () {
         playerscale: '大小', playerx: '水平位置', playery: '垂直位置', playerstyle: '形状', showvinyl: '黑胶唱片', showtimeline: '进度条',
         glassblur: '玻璃模糊', glassopacity: '玻璃不透明度', hideidle: '无播放时隐藏', hidepaused: '暂停时也隐藏',
         showspectrum: '卡片频谱', spectrumstyle: '频谱样式', analyzer: '分析面板', analyzerlayout: '面板布局', audioreact: '音频响应', autogain: '自动增益',
-        lyrics: '卡拉OK歌词', lyricssize: '大小', lyricsy: '垂直位置', lyricsoffset: '时间偏移',
+        lyrics: '卡拉OK歌词', lyricsfont: '字体', lyricssize: '字号', lyricsweight: '字粗', lyricsstroke: '描边',
+        lyricsmore: '显示更多歌词', lyricslines: '显示句数', lyricsgap: '歌词间距', lyricsx: '横向位置',
+        lyricsy: '垂直位置', lyricsoffset: '时间偏移',
+        lyricscustom: '自定义歌词颜色', lyricssung: '已播放颜色', lyricunsung: '未播放颜色',
+        lyrichuesung: '已播放色相', lyrichueunsung: '未播放色相',
+        lyricsbilingual: '显示翻译',
         showclock: '显示时钟', clock24h: '24小时制', clockdate: '日期', clocksize: '大小', clockx: '水平位置', clocky: '垂直位置', clockfont: '字体', clockglass: '玻璃底框',
-        language: '语言', trackinfo: '在线曲目信息', hdcover: '高清封面', fpslimit: '帧率限制', uiscale: '设置面板大小'
+        language: '语言', trackinfo: '在线曲目信息', hdcover: '高清封面', fpslimit: '帧率限制', uiscale: '设置面板大小',
+        cornergearsize: '角落齿轮大小', cornergearx: '角落齿轮水平位置', cornergeary: '角落齿轮垂直位置',
+        coolerload: 'CPU 占用', coolerpower: 'CPU 功耗', coolerclock: 'CPU 频率', coolersize: '大小', coolerx: '水平位置',
+        coolery: '垂直位置', coolerglass: '玻璃底框'
       },
       o: {
         'bgstyle:silk': '丝绸', 'bgstyle:aurora': '极光', 'bgstyle:bloom': '光晕', 'bgstyle:waves': '波浪', 'bgstyle:nebula': '星云', 'bgstyle:gradient': '渐变',
@@ -225,6 +290,9 @@ window.CosmoSettings = (function () {
         'spectrumstyle:bars': '柱状', 'spectrumstyle:mirror': '对称', 'spectrumstyle:wave': '波形', 'spectrumstyle:dots': '圆点',
         'analyzerlayout:full': '完整', 'analyzerlayout:simple': '简洁', 'analyzerlayout:spectrum': '频谱',
         'clockfont:default': '细体', 'clockfont:rounded': '粗体', 'clockfont:condensed': '窄体', 'clockfont:mono': '等宽', 'clockfont:serif': '衬线',
+        'lyricsfont:default': '默认', 'lyricsfont:yahei': '微软雅黑', 'lyricsfont:hei': '黑体', 'lyricsfont:song': '宋体', 'lyricsfont:kai': '楷体', 'lyricsfont:mono': '等宽',
+        'lyricsweight:light': '细体', 'lyricsweight:normal': '标准', 'lyricsweight:bold': '粗体', 'lyricsweight:heavy': '特粗',
+        'lyricsstroke:none': '无描边', 'lyricsstroke:thin': '细描边', 'lyricsstroke:thick': '粗描边',
         'language:auto': '自动', 'language:en': 'English', 'language:ko': '한국어', 'language:zh': '中文',
         'fpslimit:0': '不限制', 'fpslimit:60': '60', 'fpslimit:30': '30'
       },
@@ -232,24 +300,21 @@ window.CosmoSettings = (function () {
         imageOn: '现在的背景是您自己的图片。清除图片后，其他页面的样式和效果会重新显示。',
         imageOff: '自定义图片在 Wallpaper Engine 选项的“自定义背景图片”中选择。它会代替动态背景，角色可以站在图片前面。',
         char: '播放音乐时她会闭上眼睛随节拍点头。她可以站在任何背景前，包括您自己的图片。',
-        lyrics: '歌词按标题和歌手在 lrclib.net 上查找。',
+        lyrics: '歌词优先读取本地“歌名 - 歌手.lrc”，其次由宿主程序联网查询网易云/酷狗，最后查 lrclib.net。打开“自定义歌词颜色”可分别挑选已播放和未播放的颜色。',
         general: '在线曲目信息会按标题和歌手查询 iTunes 和 Deezer。这里的设置保存在本机；之后在 Wallpaper Engine 选项中更改的项目以该值为准。'
       }
     }
   };
   // Words only the App Edition shows.
-  L.en.k.bgimage = 'Background image'; L.en.k.updatemode = 'Updates'; L.en.o['updatemode:auto'] = 'Automatic'; L.en.o['updatemode:notify'] = 'Notify'; L.en.o['updatemode:off'] = 'Off'; L.en.updating = 'Updating to ';
+  L.en.k.bgimage = 'Background image'; L.en.k.updatecheck = 'Check for updates';
   L.en.pick = 'Choose…'; L.en.clear = 'Clear'; L.en.update = 'Update available: ';
   L.en.note.imageApp = 'Your own picture replaces the animated background. The character can stand in front of it.';
-  L.en.note.generalApp = 'Online track info asks iTunes and Deezer by title and artist; the update check asks github.com, and with Automatic a newer version is downloaded from the GitHub releases of this project and installed. These settings are kept on this PC.';
-  L.ko.k.bgimage = '배경 이미지'; L.ko.k.updatemode = '업데이트'; L.ko.o['updatemode:auto'] = '자동 설치'; L.ko.o['updatemode:notify'] = '알림만'; L.ko.o['updatemode:off'] = '끔'; L.ko.updating = '업데이트 중: ';
+  L.ko.k.bgimage = '배경 이미지'; L.ko.k.updatecheck = '업데이트 확인';
   L.ko.pick = '선택…'; L.ko.clear = '지우기'; L.ko.update = '새 버전 있음: ';
   L.ko.note.imageApp = '사용자 이미지는 움직이는 배경 대신 쓰입니다. 캐릭터는 그 앞에 설 수 있습니다.';
-  L.ko.note.generalApp = '온라인 곡 정보는 제목과 가수로 iTunes와 Deezer에, 업데이트 확인은 github.com에 물어보며, "자동 설치"면 새 버전을 이 프로젝트의 GitHub 릴리스에서 내려받아 설치합니다. 설정은 이 PC에 저장됩니다.';
-  L.zh.k.bgimage = '背景图片'; L.zh.k.updatemode = '更新'; L.zh.o['updatemode:auto'] = '自动安装'; L.zh.o['updatemode:notify'] = '仅通知'; L.zh.o['updatemode:off'] = '关闭'; L.zh.updating = '正在更新：';
+  L.zh.k.bgimage = '背景图片'; L.zh.k.updatecheck = '检查更新';
   L.zh.pick = '选择…'; L.zh.clear = '清除'; L.zh.update = '有新版本：';
   L.zh.note.imageApp = '您自己的图片会代替动态背景。角色可以站在图片前面。';
-  L.zh.note.generalApp = '在线曲目信息会按标题和歌手查询 iTunes 和 Deezer；检查更新会访问 github.com；选择“自动安装”时会从本项目的 GitHub 发布页下载并安装新版本。设置保存在本机。';
 
   // Web edition: where the App Edition is. (A web wallpaper cannot open a browser, so it is an address to read.)
   L.en.gh = ['App Edition on GitHub (free)', 'Working play / pause / previous / next buttons and real audio capture. Application wallpapers are not allowed on the Workshop, so it lives on GitHub.'];
@@ -273,18 +338,24 @@ window.CosmoSettings = (function () {
       if (!raw.ov && !raw.we) Object.keys(raw).forEach(function (k) { if (DEF[k] && raw[k] !== null && typeof raw[k] !== 'object') store.ov[k] = raw[k]; });
     }
   } catch (e) { /* no storage: the panel still works for this run */ }
-  // Before 1.4.2 this was an on/off "Check for updates": off stays off.
-  if (APP && store.ov.updatecheck === false && !('updatemode' in store.ov)) store.ov.updatemode = 'off';
   Object.keys(store.ov).forEach(function (k) { if (!DEF[k]) delete store.ov[k]; });
-  var saveTimer = 0;
+  // 一次性校正：纯百分比改动前的旧默认（100/100、96/94、95/95、单独 96）清掉，
+  // 回到新的 96/95。带版本标记保证只跑一次，用户之后主动调的值不会被再动。
+  var CG_KEY = 'cosmo.cornergear.migrated';
+  var migrated = false;
+  try { migrated = localStorage.getItem(CG_KEY) === '1'; } catch (e) {}
+  if (!migrated) {
+    delete store.ov.cornergearx;
+    delete store.ov.cornergeary;
+    try { localStorage.setItem(CG_KEY, '1'); } catch (e) {}
+  }
+  // Write synchronously: Wallpaper Engine kills the worker process abruptly when
+  // switching wallpapers, so a debounced write could be lost before it lands.
   function saveSoon() {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      try {
-        localStorage.setItem(KEY, JSON.stringify(store));
-        if (displays) localStorage.setItem('cosmo.span.layouts', JSON.stringify(layouts));
-      } catch (e) { /* ignore */ }
-    }, 250);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(store));
+      if (displays) localStorage.setItem('cosmo.span.layouts', JSON.stringify(layouts));
+    } catch (e) { /* ignore */ }
   }
 
   function typed(k, v) {
@@ -299,8 +370,7 @@ window.CosmoSettings = (function () {
     if (selected && displayKeys.indexOf(k) >= 0) {
       var saved = layouts[selected.id] || {};
       if (k in saved) return typed(k, saved[k]);
-      // Nothing saved for this display: the primary one keeps the values chosen before displays existed.
-      if (!selected.primary) return DEF[k].d;
+      if (!selected.primary || k !== 'playerscale') return DEF[k].d;
     }
     return typed(k, k in store.ov ? store.ov[k] : (k in store.we ? store.we[k] : DEF[k].d));
   }
@@ -331,7 +401,69 @@ window.CosmoSettings = (function () {
     saveSoon();
     refresh();
   }
-  function set(k, v) { setMany([[k, v]]); }
+  // Hue of an "r g b" (0..1) color, in degrees. Used to keep a preset swatch
+  // and its native hue slider in sync.
+  function rgbHue(v) {
+    var c = String(v).split(/\s+/).map(Number);
+    if (c.length < 3 || !c.every(isFinite)) return null;
+    var r = c[0], g = c[1], b = c[2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (d < 0.02) return null;                 // grey / white has no hue
+    var h;
+    if (mx === r) h = ((g - b) / d) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+    return Math.round(h);
+  }
+
+  // Convert a hue angle into an "r g b" (0..1) string at the swatch's current
+  // saturation/lightness. Keeps the hue slider and its swatch showing one color.
+  function hslString(h, raw) {
+    var c = String(raw || '').split(/\s+/).map(Number);
+    var mx = c.length >= 3 && c.every(isFinite) ? Math.max(c[0], c[1], c[2]) : 0.85;
+    var mn = c.length >= 3 && c.every(isFinite) ? Math.min(c[0], c[1], c[2]) : 0.35;
+    var l = (mx + mn) / 2, d = mx - mn;
+    var s = d < 0.02 ? 0.8 : d / (1 - Math.abs(2 * l - 1));
+    s = Math.max(0.55, Math.min(0.95, s));
+    l = Math.max(0.5, Math.min(0.8, l));
+    h = (((h % 360) + 360) % 360) / 360;
+    function ch(t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      var q = l < 0.5 ? l * (1 + s) : l + s - l * s, pp = 2 * l - q;
+      if (t < 1 / 6) return pp + (q - pp) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return pp + (q - pp) * (2 / 3 - t) * 6;
+      return pp;
+    }
+    return [ch(h + 1 / 3), ch(h), ch(h - 1 / 3)].map(function (v) {
+      return Math.round(v * 100) / 100;
+    }).join(' ');
+  }
+
+  var gearPreviewTimer = 0;
+  function previewCornerGear() {
+    if (/^cornergear/.test(arguments[0] || '')) {
+      document.body.classList.add('gear-preview');
+      clearTimeout(gearPreviewTimer);
+      gearPreviewTimer = setTimeout(function () { document.body.classList.remove('gear-preview'); }, 1600);
+    }
+  }
+  function set(k, v) {
+    previewCornerGear(k);
+    var pairs = [[k, v]];
+    if (DEF[k].syncTo) {
+      // Picking a swatch moves its hue slider (grey/white keeps the current hue).
+      var h = rgbHue(v);
+      if (h !== null) pairs.push([DEF[k].syncTo, h]);
+    }
+    if (DEF[k].syncSwatch) {
+      // Dragging the hue slider rewrites the swatch with the resulting color.
+      pairs.push([DEF[k].syncSwatch, hslString(v, eff(DEF[k].syncSwatch))]);
+    }
+    setMany(pairs);
+  }
 
   /* Values from Wallpaper Engine. A key the panel has its own value for is passed on only when
      Wallpaper Engine's value has changed since it was last seen (the user changed it there). */
@@ -389,7 +521,6 @@ window.CosmoSettings = (function () {
 
   var panel = el('div'), page, tabsEl, subsEl, titleEl, closeEl, resetTabEl, resetAllEl;
   var newVersion = '';                                     // App Edition: set when GitHub has a newer release
-  var updateState = '';                                    // '' | 'busy' (being installed) | 'failed' (could not: offer the release page)
   panel.id = 'settings';
   var updaters = [];                                       // one per control on the page: sets it from the stored value
 
@@ -499,7 +630,11 @@ window.CosmoSettings = (function () {
         ctl.appendChild(b);
         return b;
       });
-      updaters.push(function () { var v = eff(k); sws.forEach(function (b, i) { b.classList.toggle('on', d.o[i] === v); }); });
+      updaters.push(function () {
+        // Exact value match: one swatch at most, even when two colors share a hue.
+        var v = eff(k);
+        sws.forEach(function (b, i) { b.classList.toggle('on', d.o[i] === v); });
+      });
     } else if (d.t === 'f') {
       // A picture file (App Edition): the host program shows the Windows file dialog and hands back a URL.
       ctl = el('div', 'st-file');
@@ -629,8 +764,8 @@ window.CosmoSettings = (function () {
       });
     }
     page.textContent = '';
-    // Several displays (App Edition, stand-alone): which one, and whether the wallpaper covers only that one.
-    if (t.id === 'general' && displays && displays.screens.length > 1) { page.appendChild(displayRow()); page.appendChild(coverRow()); }
+    page.scrollTop = 0;                                    // 切页/切子分类都从顶部开始
+    if (t.id === 'player' && displays && displays.screens.length > 1) page.appendChild(displayRow());
     curRows().forEach(function (k) { page.appendChild(k.charAt(0) === '#' ? note(k.slice(1)) : row(k)); });
     page.classList.remove('swap');
     void page.offsetWidth;                                 // restart the short fade
@@ -669,17 +804,31 @@ window.CosmoSettings = (function () {
     closeEl.title = T.close;
     closeEl.appendChild(icon('<path ' + LINE + ' d="M7 7l10 10M17 7L7 17"/>'));
     closeEl.addEventListener('click', close);
+    /* 拖动把手：标题栏空白处按下即可把面板挪走；按钮上的按下不算。 */
+    head.addEventListener('mousedown', function (e) {
+      if (e.button || e.target.closest && e.target.closest('button')) return;
+      var r = panel.getBoundingClientRect();
+      // 边界/尺寸只量一次：每帧 getBoundingClientRect 会强制同步布局，拖起来一卡一卡。
+      var area = document.getElementById('stage').getBoundingClientRect();
+      var m = r.width * 0.045;
+      panelDrag = {
+        sx: e.clientX, sy: e.clientY, x: r.left, y: r.top,
+        left: area.left + m, top: area.top + m,
+        right: area.right - r.width - m, bottom: area.bottom - r.height - m,
+        dx: 0, dy: 0
+      };
+      panel.classList.add('no-move', 'dragging');
+    });
+    // 双击标题栏恢复自动跟随播放器的默认位置。
+    head.addEventListener('dblclick', function (e) {
+      if (e.target.closest && e.target.closest('button')) return;
+      panelDrag = null;
+      panel.style.transform = '';
+      panel.classList.remove('no-move', 'dragging');
+      userPlaced = false;
+      place(true);
+    });
     head.appendChild(titleEl);
-    if (newVersion) {
-      // A click installs it; if that is not possible (or already failed), it opens the release page instead.
-      var up = el('button', 'st-update', (updateState === 'busy' ? T.updating : T.update) + newVersion);
-      up.type = 'button';
-      up.addEventListener('click', function () {
-        if (updateState === 'busy') return;
-        window.chrome.webview.postMessage(updateState === 'failed' ? 'openrelease' : 'update');
-      });
-      head.appendChild(up);
-    }
     head.appendChild(closeEl);
 
     tabsEl = el('div', 'st-tabs');
@@ -722,7 +871,23 @@ window.CosmoSettings = (function () {
      While the pointer is on the panel it never moves, so a slider that moves or resizes the
      card (position, size) stays under the hand; the panel follows once the pointer has left. */
   var isOpen = false, pointerIn = false, closedAt = -1e9;
+  var panelDrag = null, userPlaced = false;
+  function clampPanel(x, y) {
+    var area = document.getElementById('stage').getBoundingClientRect();
+    var W = panel.offsetWidth, H = panel.offsetHeight, m = W * 0.045;
+    return {
+      x: Math.max(area.left + m, Math.min(area.right - W - m, x)),
+      y: Math.max(area.top + m, Math.min(area.bottom - H - m, y))
+    };
+  }
   function place(instant) {
+    // 用户拖动过之后，面板留在放下的位置；被别的设置改动带着走会很烦人。
+    if (userPlaced) {
+      var p0 = clampPanel(parseFloat(panel.style.left) || 0, parseFloat(panel.style.top) || 0);
+      panel.style.left = Math.round(p0.x) + 'px';
+      panel.style.top = Math.round(p0.y) + 'px';
+      return;
+    }
     var b = C.player.getBoundingClientRect(), W = panel.offsetWidth, H = panel.offsetHeight;
     var area = document.getElementById('stage').getBoundingClientRect();
     var m = W * 0.045, gap = W * 0.06, vw = area.right, vh = area.bottom;
@@ -739,11 +904,34 @@ window.CosmoSettings = (function () {
     if (instant) { void panel.offsetWidth; panel.classList.remove('no-move'); }
   }
   window.addEventListener('mousemove', function (e) {
+    if (panelDrag) {
+      var x = panelDrag.x + (e.clientX - panelDrag.sx);
+      var y = panelDrag.y + (e.clientY - panelDrag.sy);
+      x = Math.max(panelDrag.left, Math.min(panelDrag.right, x));
+      y = Math.max(panelDrag.top, Math.min(panelDrag.bottom, y));
+      panelDrag.dx = x - panelDrag.x;
+      panelDrag.dy = y - panelDrag.y;
+      panel.style.transform = 'translate(' + Math.round(panelDrag.dx) + 'px,' + Math.round(panelDrag.dy) + 'px)';
+      pointerIn = true;   // don't let the 400ms tick pull it back while dragging
+      e.preventDefault();
+      return;
+    }
     if (!isOpen) return;
     var b = panel.getBoundingClientRect(), pad = b.width * 0.06;
     pointerIn = e.clientX >= b.left - pad && e.clientX <= b.right + pad && e.clientY >= b.top - pad && e.clientY <= b.bottom + pad;
   });
-  setInterval(function () { if (isOpen && !pointerIn && !drag) place(false); }, 400);
+  window.addEventListener('mouseup', function () {
+    if (!panelDrag) return;
+    // 位移落回 left/top，再清掉 transform；否则下次 place/side-left 会和它叠加。
+    panel.style.left = Math.round(panelDrag.x + panelDrag.dx) + 'px';
+    panel.style.top = Math.round(panelDrag.y + panelDrag.dy) + 'px';
+    panel.style.transform = '';
+    panelDrag = null;
+    userPlaced = true;
+    pointerIn = false;
+    panel.classList.remove('no-move', 'dragging');
+  });
+  setInterval(function () { if (isOpen && !pointerIn && !drag && !panelDrag) place(false); }, 400);
   window.addEventListener('resize', function () { if (isOpen) place(true); });
 
   function open() {
@@ -776,35 +964,10 @@ window.CosmoSettings = (function () {
   // the stage and convert native pixels to fractions of the WebView viewport.
   var displays, selected, preferred = '';
   var layouts = {}, displayKeys = ['playerscale', 'playerx', 'playery'];
-  // 'one': the wallpaper is on the chosen display only; 'all': one scene across every display,
-  // with the player, clock and lyrics on the chosen one. The host program moves its window accordingly.
-  var cover = 'one';
-  function tellHost() {
-    try { window.chrome.webview.postMessage('span:' + cover + ':' + (preferred || '')); } catch (e) { /* no host */ }
-  }
   function chooseDisplay(id) {
     preferred = id;
     try { localStorage.setItem('cosmo.span.display', id); } catch (e) {}
-    tellHost();
     fitDisplay();
-  }
-  function chooseCover(c) {
-    cover = c;
-    try { localStorage.setItem('cosmo.span.cover', c); } catch (e) {}
-    tellHost();
-    renderPage();
-  }
-  function coverRow() {
-    var r = el('div', 'st-row'), seg = el('div', 'st-seg');
-    r.appendChild(el('span', 'st-lab', { en: 'Wallpaper on', ko: '배경 범위', zh: '壁纸范围' }[lang]));
-    [['one', { en: 'This display', ko: '이 화면만', zh: '仅此显示器' }], ['all', { en: 'All displays', ko: '모든 화면', zh: '所有显示器' }]].forEach(function (o) {
-      var b = el('button', o[0] === cover ? 'on' : '', o[1][lang]);
-      b.type = 'button';
-      b.onclick = function () { chooseCover(o[0]); };
-      seg.appendChild(b);
-    });
-    r.appendChild(seg);
-    return r;
   }
   function fitDisplay() {
     var stage = document.getElementById('stage');
@@ -817,19 +980,17 @@ window.CosmoSettings = (function () {
     stage.style.width = 100 * w + '%';
     stage.style.height = 100 * h + '%';
     root.style.setProperty('--b', 'min(' + w + 'vw, ' + 1.7778 * h + 'vh)');
-    if (window.Character && window.Character.setArea) window.Character.setArea(s.x / displays.w, s.y / displays.h, w, h);
     C.apply(props(displayKeys));
     renderPage();
     if (isOpen) place(true);
   }
   function displayRow() {
     var r = el('div', 'st-row'), seg = el('div', 'st-seg');
-    // The row names the chosen display's size; the buttons are just numbers, so three or four fit on one line.
-    r.appendChild(el('span', 'st-lab', { en: 'Display', ko: '화면', zh: '显示器' }[lang] + (selected ? '  ·  ' + selected.w + '×' + selected.h : '')));
+    r.appendChild(el('span', 'st-lab', { en: 'Display', ko: '화면', zh: '显示器' }[lang]));
+    seg.style.flexWrap = 'wrap';
     displays.screens.forEach(function (s, i) {
-      var b = el('button', s === selected ? 'on' : '', String(i + 1) + (s.primary ? ' ★' : ''));
+      var b = el('button', s === selected ? 'on' : '', (i + 1) + ' · ' + s.w + '×' + s.h);
       b.type = 'button';
-      b.title = s.w + '×' + s.h;
       b.setAttribute('aria-pressed', String(s === selected));
       b.onclick = function () { chooseDisplay(s.id); };
       seg.appendChild(b);
@@ -843,8 +1004,6 @@ window.CosmoSettings = (function () {
     if (!displays) {
       try { preferred = localStorage.getItem('cosmo.span.display') || ''; } catch (e) {}
       try { layouts = JSON.parse(localStorage.getItem('cosmo.span.layouts')) || {}; } catch (e) {}
-      try { cover = localStorage.getItem('cosmo.span.cover') === 'all' ? 'all' : 'one'; } catch (e) {}
-      tellHost();                                          // the choice kept here is the one that counts
       var stage = document.getElementById('stage'), rig = document.getElementById('rig');
       stage.classList.add('display');
       ['clock', 'lyrics'].forEach(function (id) { stage.appendChild(document.getElementById(id)); });
@@ -876,35 +1035,8 @@ window.CosmoSettings = (function () {
       }
       return false;
     };
-    var checkedAt = 0;
-    window.cosmoCheckUpdate = function (force) {
-      if (eff('updatemode') === 'off' || !window.__cosmoVersion || (!force && Date.now() - checkedAt < 6 * 3600 * 1000)) return;
-      checkedAt = Date.now();
-      fetch('https://api.github.com/repos/cosmolabs-kr/Wallpaper/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (j) {
-          var tag = j && j.tag_name;
-          if (!tag || !newer(tag, window.__cosmoVersion)) return;
-          var first = newVersion !== String(tag);
-          newVersion = String(tag);
-          var gear = document.getElementById('gearBtn');
-          if (gear) gear.classList.add('has-update');
-          build();
-          // Automatic: ask the host program to install it - once per version found, so a failed
-          // attempt is not repeated every hour (the notice stays, and the next start tries again).
-          if (first && eff('updatemode') === 'auto') window.chrome.webview.postMessage('update');
-        })
-        .catch(function () { /* offline: try again next time */ });
-    };
-    setInterval(function () { window.cosmoCheckUpdate(); }, 3600 * 1000);
-    // What the host program says about an update it was asked to install.
-    window.chrome.webview.addEventListener('message', function (event) {
-      var t = event.data && event.data.t;
-      if (t !== 'updating' && t !== 'updatefailed') return;
-      updateState = t === 'updating' ? 'busy' : 'failed';
-      build();
-    });
-    if (window.__cosmoVersion) window.cosmoCheckUpdate();
+    // Update checking removed: the program never contacts GitHub for newer releases.
+    window.cosmoCheckUpdate = function () {};
   }
 
   // Outside Wallpaper Engine: ?settings=bg.color opens the panel on that page (for checking the layout).

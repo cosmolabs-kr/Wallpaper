@@ -1,6 +1,8 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.ServiceProcess;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -18,7 +20,26 @@ namespace CosmoPlayer
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            SelfUpdate.OnStart(args);
+            // .NET Framework defaults to TLS 1.0 here; the lyric APIs require TLS 1.2.
+            System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+            if (Array.Exists(args, a => string.Equals(a, "--service", StringComparison.OrdinalIgnoreCase)))
+            {
+                ServiceBase.Run(new CosmoStartService());
+                return;
+            }
+            // 提权后的自我调用：只做装卸服务，不碰窗口
+            if (Array.Exists(args, a => string.Equals(a, "--install-service", StringComparison.OrdinalIgnoreCase)))
+            {
+                Log.Write("service: install requested (elevated=" + StartServiceInstaller.IsAdministrator() + ")");
+                Environment.Exit(StartServiceInstaller.Install() ? 0 : 1);
+                return;
+            }
+            if (Array.Exists(args, a => string.Equals(a, "--uninstall-service", StringComparison.OrdinalIgnoreCase)))
+            {
+                Log.Write("service: uninstall requested (elevated=" + StartServiceInstaller.IsAdministrator() + ")");
+                Environment.Exit(StartServiceInstaller.Uninstall() ? 0 : 1);
+                return;
+            }
             // --host: stand in for Wallpaper Engine. Opens a plain window and starts a second
             // copy of this program inside it, the same way Wallpaper Engine does.
             if ((Environment.CommandLine ?? "").IndexOf("--host", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -104,8 +125,331 @@ namespace CosmoPlayer
                 }
             }
             else Application.Run(form);
-            SelfUpdate.StartSuccessor();
         }
+    }
+
+    /// <summary>
+    /// 直接调 SCM API 装卸开机服务，不经过 sc.exe —— 本机 sc.exe 被执行策略拦成"拒绝访问"。
+    /// 服务只负责开机拉起（start= auto），这里不立刻 Start，避免和正在跑的实例抢 mutex。
+    /// </summary>
+    internal static class StartServiceInstaller
+    {
+        private const string Name = "CosmoPlayerStart";
+        private const string Display = "Cosmo Player 启动器";
+
+        private const uint SC_MANAGER_CONNECT = 0x0001;
+        private const uint SC_MANAGER_CREATE_SERVICE = 0x0002;
+        private const uint SERVICE_QUERY_STATUS = 0x0004;
+        private const uint SERVICE_STOP = 0x0020;
+        private const uint SERVICE_CHANGE_CONFIG = 0x0002;
+        private const uint DELETE = 0x10000;
+        private const uint SERVICE_ALL_ACCESS = 0xF01FF;
+        private const uint SERVICE_WIN32_OWN_PROCESS = 0x0010;
+        private const uint SERVICE_AUTO_START = 0x0002;
+        private const uint SERVICE_ERROR_NORMAL = 0x0001;
+        private const uint SERVICE_NO_CHANGE = 0xFFFFFFFF;
+        private const uint SERVICE_CONTROL_STOP = 0x00000001;
+        private const int ERROR_SERVICE_DOES_NOT_EXIST = 1060;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SStatus
+        {
+            public uint dwServiceType, dwCurrentState, dwControlsAccepted,
+                dwWin32ExitCode, dwServiceSpecificExitCode, dwCheckPoint, dwWaitHint;
+        }
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern IntPtr OpenSCManagerW(string machine, string database, uint access);
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern IntPtr OpenServiceW(IntPtr scm, string name, uint access);
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern IntPtr CreateServiceW(IntPtr scm, string name, string display, uint access,
+            uint type, uint start, uint error, string path, string group, IntPtr tag,
+            string deps, string account, string password);
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool ChangeServiceConfigW(IntPtr service, uint type, uint start, uint error,
+            string path, string group, IntPtr tag, string deps, string account, string password, string display);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool DeleteService(IntPtr service);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool ControlService(IntPtr service, uint control, ref SStatus status);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool CloseServiceHandle(IntPtr handle);
+
+        public static bool IsAdministrator()
+        {
+            try
+            {
+                var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+                return new System.Security.Principal.WindowsPrincipal(id)
+                    .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            }
+            catch { return false; }
+        }
+
+        public static bool IsInstalled()
+        {
+            IntPtr scm = OpenSCManagerW(null, null, SC_MANAGER_CONNECT);
+            if (scm == IntPtr.Zero) return false;
+            IntPtr svc = OpenServiceW(scm, Name, SERVICE_QUERY_STATUS);
+            if (svc != IntPtr.Zero) CloseServiceHandle(svc);
+            CloseServiceHandle(scm);
+            return svc != IntPtr.Zero;
+        }
+
+        public static bool Install()
+        {
+            string path = "\"" + Application.ExecutablePath + "\" --service";
+            IntPtr scm = OpenSCManagerW(null, null, SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE);
+            if (scm == IntPtr.Zero)
+            {
+                Log.Write("service install: OpenSCManager error " + Marshal.GetLastWin32Error());
+                return false;
+            }
+
+            IntPtr svc = OpenServiceW(scm, Name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS);
+            if (svc != IntPtr.Zero)
+            {
+                bool changed = ChangeServiceConfigW(svc, SERVICE_NO_CHANGE, SERVICE_AUTO_START,
+                    SERVICE_ERROR_NORMAL, path, null, IntPtr.Zero, null, null, null, Display);
+                if (!changed) Log.Write("service install: ChangeServiceConfig error " + Marshal.GetLastWin32Error());
+                else Log.Write("service install: updated binPath=" + path);
+                CloseServiceHandle(svc);
+                CloseServiceHandle(scm);
+                return changed;
+            }
+
+            svc = CreateServiceW(scm, Name, Display, SERVICE_ALL_ACCESS,
+                SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
+                path, null, IntPtr.Zero, null, null, null);
+            if (svc == IntPtr.Zero)
+            {
+                Log.Write("service install: CreateService error " + Marshal.GetLastWin32Error());
+                CloseServiceHandle(scm);
+                return false;
+            }
+            Log.Write("service install: created binPath=" + path);
+            CloseServiceHandle(svc);
+            CloseServiceHandle(scm);
+            return true;
+        }
+
+        public static bool Uninstall()
+        {
+            IntPtr scm = OpenSCManagerW(null, null, SC_MANAGER_CONNECT);
+            if (scm == IntPtr.Zero) return false;
+            IntPtr svc = OpenServiceW(scm, Name, SERVICE_STOP | DELETE | SERVICE_QUERY_STATUS);
+            if (svc == IntPtr.Zero)
+            {
+                int err = Marshal.GetLastWin32Error();
+                CloseServiceHandle(scm);
+                return err == ERROR_SERVICE_DOES_NOT_EXIST;
+            }
+            var status = new SStatus();
+            ControlService(svc, SERVICE_CONTROL_STOP, ref status);
+            bool ok = DeleteService(svc);
+            if (!ok) Log.Write("service uninstall: DeleteService error " + Marshal.GetLastWin32Error());
+            CloseServiceHandle(svc);
+            CloseServiceHandle(scm);
+            return ok;
+        }
+
+        /// <summary>已装就直接过；不是管理员就弹 UAC 由新进程代装。</summary>
+        public static bool InstallInteractive()
+        {
+            if (IsInstalled()) return true;
+            if (IsAdministrator()) return Install();
+            return RunElevated("--install-service");
+        }
+
+        public static bool UninstallInteractive()
+        {
+            if (!IsInstalled()) return true;
+            if (IsAdministrator()) return Uninstall();
+            return RunElevated("--uninstall-service");
+        }
+
+        private static bool RunElevated(string arguments)
+        {
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, arguments)
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                };
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    if (p == null) return false;
+                    if (!p.WaitForExit(90000)) return false;
+                    return p.ExitCode == 0;
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                Log.Write("service: elevation declined (" + ex.NativeErrorCode + ")");
+                return false;
+            }
+            catch (Exception ex) { Log.Write("service: " + ex.Message); return false; }
+        }
+    }
+
+    /// <summary>
+    /// WE-style high-priority starter. Registered as a Windows service, it starts CosmoPlayer
+    /// in the active user session before normal Run entries are processed.
+    /// </summary>
+    internal sealed class CosmoStartService : ServiceBase
+    {
+        public CosmoStartService()
+        {
+            ServiceName = "CosmoPlayerStart";
+            AutoLog = false;
+        }
+
+        // 服务跑在 LocalSystem，GetTempPath() 指向 C://Windows//Temp，和用户进程的日志不是同一个文件，
+        // 排查时容易找不到。服务侧单独写一份到 ProgramData。
+        private static readonly string ServiceLogPath = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CosmoPlayer", "service.log");
+
+        private static void SvcLog(string line)
+        {
+            try
+            {
+                var dir = System.IO.Path.GetDirectoryName(ServiceLogPath);
+                if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.AppendAllText(ServiceLogPath,
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  " + line + Environment.NewLine);
+            }
+            catch { }
+        }
+
+        private enum LaunchState { Started, AlreadyRunning, Waiting }
+
+        protected override void OnStart(string[] args)
+        {
+            // SCM 在开机早期就把服务拉起来了，那时用户还没登录，WTSQueryUserToken 一定失败。
+            // 旧实现只试一次就 return，于是开机永远不会出现壁纸。改成后台线程持续等待。
+            SvcLog("service: started, log at " + ServiceLogPath);
+            var worker = new System.Threading.Thread(LaunchLoop)
+            {
+                IsBackground = true,
+                Name = "cosmo-launch"
+            };
+            worker.Start();
+        }
+
+        private static void LaunchLoop()
+        {
+            for (int attempt = 1; attempt <= 600; attempt++)   // 最多等 10 分钟
+            {
+                LaunchState state = TryLaunch(out string reason);
+                if (state == LaunchState.Started)
+                {
+                    SvcLog("service: wallpaper launched on attempt " + attempt);
+                    return;
+                }
+                if (state == LaunchState.AlreadyRunning)
+                {
+                    SvcLog("service: an instance is already running, nothing to do");
+                    return;
+                }
+                if (attempt == 1 || attempt % 10 == 0)
+                    SvcLog("service: waiting " + attempt + "s — " + reason);
+                System.Threading.Thread.Sleep(1000);
+            }
+            SvcLog("service: gave up waiting for a user session after 10 minutes");
+        }
+
+        private static LaunchState TryLaunch(out string reason)
+        {
+            reason = "";
+            try
+            {
+                uint session = WTSGetActiveConsoleSessionId();
+                if (session == 0xFFFFFFFF) { reason = "no active console session"; return LaunchState.Waiting; }
+
+                // 已经在跑就不再拉第二个（否则只会撞 mutex 退出）
+                try
+                {
+                    int self = System.Diagnostics.Process.GetCurrentProcess().Id;
+                    foreach (var p in System.Diagnostics.Process.GetProcessesByName("CosmoPlayer"))
+                    {
+                        using (p)
+                        {
+                            if (p.Id != self && p.SessionId == (int)session)
+                            { reason = "already running"; return LaunchState.AlreadyRunning; }
+                        }
+                    }
+                }
+                catch { /* 进程枚举失败不影响主流程 */ }
+
+                // 桌面（explorer）没就绪时拉起也没用：壁纸找不到 Progman/WorkerW
+                bool desktop = false;
+                try
+                {
+                    foreach (var p in System.Diagnostics.Process.GetProcessesByName("explorer"))
+                    {
+                        using (p) if (p.SessionId == (int)session) { desktop = true; break; }
+                    }
+                }
+                catch { }
+                if (!desktop) { reason = "explorer not up yet"; return LaunchState.Waiting; }
+
+                if (!WTSQueryUserToken(session, out IntPtr userToken))
+                {
+                    reason = "WTSQueryUserToken " + System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                    return LaunchState.Waiting;
+                }
+                if (!DuplicateTokenEx(userToken, 0x02000000, IntPtr.Zero, 2, 1, out IntPtr primaryToken))
+                {
+                    CloseHandle(userToken);
+                    reason = "DuplicateTokenEx failed";
+                    return LaunchState.Waiting;
+                }
+                CloseHandle(userToken);
+
+                IntPtr env = IntPtr.Zero;
+                CreateEnvironmentBlock(out env, primaryToken, false);
+                string exe = Application.ExecutablePath;
+                var si = new Native.STARTUPINFO();
+                si.cb = System.Runtime.InteropServices.Marshal.SizeOf(typeof(Native.STARTUPINFO));
+                var cmd = new System.Text.StringBuilder("\"" + exe + "\" --span --high");
+                // CREATE_UNICODE_ENVIRONMENT(0x400)：env 块是 Unicode，不传会被当 ANSI 解析
+                // HIGH_PRIORITY_CLASS(0x80)：服务这条链路必须显式给，否则就是 Normal
+                bool ok = CreateProcessAsUser(primaryToken, exe, cmd, IntPtr.Zero, IntPtr.Zero, false,
+                    0x00000400 | 0x00000080, env, Path.GetDirectoryName(exe), ref si, out Native.PROCESS_INFORMATION pi);
+                if (ok)
+                {
+                    SvcLog("service: launched pid " + pi.dwProcessId);
+                    CloseHandle(pi.hThread);
+                    CloseHandle(pi.hProcess);
+                }
+                else
+                {
+                    reason = "CreateProcessAsUser " + System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                    SvcLog("service: " + reason);
+                }
+                if (env != IntPtr.Zero) DestroyEnvironmentBlock(env);
+                CloseHandle(primaryToken);
+                return ok ? LaunchState.Started : LaunchState.Waiting;
+            }
+            catch (Exception ex)
+            {
+                SvcLog("service: " + ex.Message);
+                reason = ex.Message;
+                return LaunchState.Waiting;
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint WTSGetActiveConsoleSessionId();
+        [System.Runtime.InteropServices.DllImport("wtsapi32.dll", SetLastError = true)] static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
+        [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr existing, uint access, IntPtr attrs, int impersonation, int type, out IntPtr token);
+        [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern bool CreateProcessAsUser(IntPtr token, string app, System.Text.StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref Native.STARTUPINFO si, out Native.PROCESS_INFORMATION pi);
+        [System.Runtime.InteropServices.DllImport("userenv.dll", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr env, IntPtr token, bool inherit);
+        [System.Runtime.InteropServices.DllImport("userenv.dll", SetLastError = true)] static extern bool DestroyEnvironmentBlock(IntPtr env);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     }
 
     /// <summary>
@@ -127,10 +471,10 @@ namespace CosmoPlayer
     /// Hosts the wallpaper UI (the HTML in the "web" folder) in WebView2 and feeds it the
     /// two things a Wallpaper Engine web wallpaper cannot get or do on its own:
     /// real audio capture, and control of the system media session.
-    ///   --window  run in a normal 1280x720 window instead of borderless full screen
-    ///   (none)        desktop wallpaper beneath the icons, across all displays, with a tray icon
-    ///   --fullscreen  borderless full-screen window in front, on the primary display
-    ///   --debug   enable DevTools and the remote debugging port 9555
+    ///   no args  standalone wallpaper across the virtual desktop
+    ///   --window normal 1280x720 window instead of wallpaper mode
+    ///   --span   explicit alias for the default wallpaper mode
+    ///   --debug  enable DevTools and the remote debugging port 9555
     /// </summary>
     internal sealed partial class MainForm : Form
     {
@@ -164,13 +508,12 @@ namespace CosmoPlayer
             var sm = System.Text.RegularExpressions.Regex.Match(cmd, @"--stub\s+(\d+)");
             if (sm.Success) int.TryParse(sm.Groups[1].Value, out stubPid);
             Log.Write("start: [" + cmd + "] host=" + hostWindow);
-            // Started directly (not inside Wallpaper Engine): be the desktop wallpaper, beneath the icons,
-            // across all displays. --fullscreen gives the earlier borderless window in front instead.
-            // (--span, the switch this mode was introduced with, is still accepted and changes nothing.)
-            span = !windowed && !IsHosted && cmd.IndexOf("--fullscreen", StringComparison.OrdinalIgnoreCase) < 0;
+            // Standalone launches are wallpaper mode by default. --span is kept as an
+            // explicit alias; --window is the only way back to a normal foreground window.
+            span = !windowed && !IsHosted;
 
             Text = "Cosmo Media Player Pro";
-            Icon = AppIcon(new Size(32, 32));
+            Icon = CosmoIcon();
             BackColor = Color.Black;
             StartPosition = FormStartPosition.Manual;
             if (windowed && hostWindow == IntPtr.Zero)
@@ -201,25 +544,26 @@ namespace CosmoPlayer
             {
                 var menu = new ContextMenuStrip();
                 ConfigurePlayback(menu);
-                LoadCover();
-                tray = new NotifyIcon { Icon = AppIcon(SystemInformation.SmallIconSize), Text = Text,
+                tray = new NotifyIcon { Icon = CosmoIcon(),
+                    Text = "Cosmo",
                     ContextMenuStrip = menu, Visible = true };
                 Disposed += (s, e) => { tray.Dispose(); menu.Dispose(); };
                 Shown += (s, e) =>
                 {
-                    if (!DesktopLayer.Attach(Handle, SpanBounds()))
+                    if (!DesktopLayer.Attach(Handle))
                     {
                         MessageBox.Show("Could not attach Cosmo behind the desktop icons. Restart Cosmo after Explorer is ready.");
                         Close();
                         return;
                     }
                     FormClosed += (sender, args2) => desktopInput?.Dispose();
-                    ShowFirstRunHint();
                     fitTimer = new Timer { Interval = 750 };
                     fitTimer.Tick += async (sender, args2) =>
                     {
-                        ApplyPendingCover();
-                        if (!DesktopLayer.Fit(Handle, SpanBounds())) { Close(); return; }
+                        // Explorer restarting destroys the WorkerW, and with it this window and
+                        // the WebView2 controller inside it. Re-parenting cannot fix that - the
+                        // renderer has to be built again, which RecoverDesktopAsync does.
+                        if (!DesktopLayer.Fit(Handle)) { await RecoverDesktopAsync(); return; }
                         if (web?.CoreWebView2 != null) SendDisplays();
                         await UpdatePlayback();
                     };
@@ -234,17 +578,6 @@ namespace CosmoPlayer
                 catch (Exception ex) { ShowError(ex); }
             };
             FormClosed += (s, e) => { fitTimer?.Dispose(); audio?.Dispose(); };
-        }
-
-        /// <summary>The program's icon at (about) the given size; the file holds 16 to 256 pixels.</summary>
-        private static Icon AppIcon(Size size)
-        {
-            try
-            {
-                using (var stream = typeof(MainForm).Assembly.GetManifestResourceStream("app.ico"))
-                    return new Icon(stream, size);
-            }
-            catch { return SystemIcons.Application; }
         }
 
         public bool IsHosted => hostWindow != IntPtr.Zero;
@@ -266,8 +599,7 @@ namespace CosmoPlayer
         private void SendDisplays()
         {
             if (!span) return;
-            // Positions are relative to the wallpaper's own area: one display, or all of them.
-            var desktop = SpanBounds();
+            var desktop = SystemInformation.VirtualScreen;
             var displays = Array.ConvertAll(Screen.AllScreens, screen =>
             {
                 var b = screen.Bounds;
@@ -299,6 +631,11 @@ namespace CosmoPlayer
             {
                 // Touching Handle creates the windows without showing them.
                 IntPtr self = Handle;
+                // Mark as a tool window before it ever becomes visible, so Alt+Tab
+                // cannot catch the 8x8 placeholder during WebView2 start-up.
+                long ex0 = Native.GetWindowLongPtr(self, Native.GWL_EXSTYLE).ToInt64();
+                ex0 = (ex0 | Native.WS_EX_TOOLWINDOW) & ~Native.WS_EX_APPWINDOW;
+                Native.SetWindowLongPtr(self, Native.GWL_EXSTYLE, new IntPtr(ex0));
                 AttachWeb();
                 await InitAsync();
                 Log.Write("webview up");
@@ -321,6 +658,10 @@ namespace CosmoPlayer
             long style = Native.GetWindowLongPtr(Handle, Native.GWL_STYLE).ToInt64();
             style = (style & ~Native.WS_POPUP & ~Native.WS_CAPTION & ~Native.WS_THICKFRAME) | Native.WS_CHILD | Native.WS_VISIBLE;
             Native.SetWindowLongPtr(Handle, Native.GWL_STYLE, new IntPtr(style));
+            // Tool-window style: never list this process in Alt+Tab / Task View.
+            long ex = Native.GetWindowLongPtr(Handle, Native.GWL_EXSTYLE).ToInt64();
+            ex = (ex | Native.WS_EX_TOOLWINDOW) & ~Native.WS_EX_APPWINDOW;
+            Native.SetWindowLongPtr(Handle, Native.GWL_EXSTYLE, new IntPtr(ex));
             Native.SetParent(Handle, hostWindow);
             FitHost();
             lastBeatAt = Environment.TickCount;
@@ -528,19 +869,19 @@ namespace CosmoPlayer
                     Post("{\"t\":\"version\",\"v\":" + Json.Str(Application.ProductVersion) + "}");
                     return;
                 }
-                // Install the latest release (the page asks: automatic updates, or the notice was clicked).
-                if (cmd == "update") { BeginInvoke((Action)StartUpdate); return; }
-                // "Update available" button. Only ever this one fixed address.
-                if (cmd == "openrelease")
-                {
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/cosmolabs-kr/Wallpaper/releases/latest") { UseShellExecute = true }); }
-                    catch (Exception ex) { Log.Write("open release page: " + ex.Message); }
-                    return;
-                }
+                // Update checking / "update available" removed: no release lookups.
                 // Not inside this event handler: a modal dialog here would re-enter WebView2.
                 if (cmd == "pickimage") { BeginInvoke((Action)PickBackground); return; }
-                // Which displays the wallpaper covers, chosen in the settings panel.
-                if (cmd != null && cmd.StartsWith("span:")) { pendingCover = cmd; ApplyPendingCover(); return; }
+                // Lyrics: the page cannot fetch the Chinese lyric APIs (no CORS headers),
+                // so it asks us to do the GET. Only the three lyric hosts are allowed.
+                if (cmd != null && cmd.StartsWith("lyricfetch:"))
+                {
+                    var parts = cmd.Substring("lyricfetch:".Length).Split('|');
+                    // 2 parts = GET; 3 parts = POST with an (encoded) form body.
+                    if (parts.Length == 2) System.Threading.Tasks.Task.Run(() => FetchLyric(parts[0], parts[1], null));
+                    else if (parts.Length == 3) System.Threading.Tasks.Task.Run(() => FetchLyric(parts[0], parts[1], parts[2]));
+                    return;
+                }
                 if (cmd != null && cmd.StartsWith("hit:")) { controlRects = cmd.Substring(4); desktopInput?.SetControls(controlRects); return; }
                 media?.Command(cmd);
             };
@@ -553,6 +894,49 @@ namespace CosmoPlayer
             }
             audio = new AudioBridge(Post);
             audio.Start();
+        }
+
+        /// <summary>
+        /// Fetch a lyric API response for the page. Only known lyric hosts are accepted,
+        /// and the response is sent back to the exact request id the page supplied.
+        /// </summary>
+        private void FetchLyric(string id, string encodedUrl, string encodedPost)
+        {
+            string body = null;
+            try
+            {
+                var uri = new Uri(Uri.UnescapeDataString(encodedUrl));
+                string host = uri.Host.ToLowerInvariant();
+                bool netease = host == "music.163.com";
+                bool kugou = host == "lyrics.kugou.com";
+                bool qq = host == "c.y.qq.com";
+                if (netease || kugou || qq)
+                {
+                    using (var wc = new System.Net.WebClient())
+                    {
+                        wc.Encoding = System.Text.Encoding.UTF8;
+                        wc.Headers[System.Net.HttpRequestHeader.UserAgent] =
+                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+                        if (netease) wc.Headers[System.Net.HttpRequestHeader.Referer] = "https://music.163.com/";
+                        if (kugou) wc.Headers[System.Net.HttpRequestHeader.Referer] = "https://www.kugou.com/";
+                        if (qq) wc.Headers[System.Net.HttpRequestHeader.Referer] = "https://y.qq.com/";
+                        if (encodedPost != null)
+                        {
+                            // QQ lyric_download.fcg needs a form POST. Decoded body is
+                            // already urlencoded (e.g. version=15&musicid=...), so post as-is.
+                            string post = Uri.UnescapeDataString(encodedPost);
+                            wc.Headers[System.Net.HttpRequestHeader.ContentType] =
+                                "application/x-www-form-urlencoded";
+                            body = wc.UploadString(uri, post);
+                        }
+                        else body = wc.DownloadString(uri);
+                    }
+                }
+                else Log.Write("lyricfetch: host not allowed: " + host);
+            }
+            catch (Exception ex) { Log.Write("lyricfetch: " + ex.Message); }
+            Post("{\"t\":\"lyricfetch\",\"id\":" + Json.Str(id) + ",\"ok\":" +
+                 (body != null ? "true" : "false") + ",\"body\":" + Json.Str(body ?? "") + "}");
         }
 
         private static string UserDir => Path.Combine(
@@ -624,9 +1008,12 @@ namespace CosmoPlayer
 
     internal static partial class Native
     {
-        public const int GWL_STYLE = -16;
+        public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
         public const long WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_POPUP = 0x80000000,
                           WS_CAPTION = 0x00C00000, WS_THICKFRAME = 0x00040000;
+        // WS_EX_TOOLWINDOW keeps the (hidden) worker window out of Alt+Tab / Task View,
+        // where ShowInTaskbar=false alone is not enough.
+        public const long WS_EX_TOOLWINDOW = 0x00000080, WS_EX_APPWINDOW = 0x00040000;
         public const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]

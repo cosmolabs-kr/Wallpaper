@@ -118,8 +118,21 @@ namespace CosmoPlayer
                         if (key != lastKey)
                         {
                             lastKey = key; keyAt = now; lastThumb = null;
+                            // inflink-rs writes the NetEase song id into SMTC Genres as "NCM-{id}".
+                            // Reading it lets the page fetch the exact lyric instead of guessing by title.
+                            string songId = ReadSongId(p);
+                            // SourceAppId identifies the playing app (e.g. netease-cloud-music.exe,
+                            // QQMusic.exe) so the page can prefer the matching lyric provider.
+                            string appId = "";
+                            try {
+                                // SourceAppId exists only on newer SDKs; reflect so we stay
+                                // compatible with the 10.0.19041 contracts this app targets.
+                                var sp = s.GetType().GetProperty("SourceAppId");
+                                if (sp != null) appId = sp.GetValue(s) as string ?? "";
+                            } catch { }
                             post("{\"t\":\"properties\",\"title\":" + Json.Str(p.Title) + ",\"artist\":" + Json.Str(p.Artist) +
-                                 ",\"albumTitle\":" + Json.Str(p.AlbumTitle) + ",\"albumArtist\":" + Json.Str(p.AlbumArtist) + "}");
+                                 ",\"albumTitle\":" + Json.Str(p.AlbumTitle) + ",\"albumArtist\":" + Json.Str(p.AlbumArtist) +
+                                 ",\"songId\":" + Json.Str(songId) + ",\"app\":" + Json.Str(appId) + "}");
                         }
 
                         // Players often publish the cover a moment after the title: keep
@@ -171,12 +184,14 @@ namespace CosmoPlayer
                             double pos = (tl.Position - tl.StartTime).TotalSeconds;
                             if (state == 1 && tl.LastUpdatedTime.Year > 2000)
                                 pos += (DateTimeOffset.UtcNow - tl.LastUpdatedTime).TotalSeconds;
-                            if (dur > 0)
-                            {
-                                if (pos > dur) pos = dur;
-                                if (pos < 0) pos = 0;
+                            // Report position even without EndTime (NetEase), so seeks reach
+                            // the page. But skip the useless (0, 0) pair some players emit
+                            // every tick: applying it resets the page's local clock and makes
+                            // the progress bar flicker between 0 and 1.
+                            if (dur > 0 && pos > dur) pos = dur;
+                            if (pos < 0) pos = 0;
+                            if (dur > 0 || pos > 0.5)
                                 post("{\"t\":\"timeline\",\"position\":" + Json.Num(pos) + ",\"duration\":" + Json.Num(dur) + "}");
-                            }
                         }
                     }
                 }
@@ -210,5 +225,35 @@ namespace CosmoPlayer
         }
 
         internal static string LastThumbError;
+
+        /// <summary>
+        /// Player plugins publish the song id in SMTC MusicProperties.Genres:
+        /// inflink-rs writes "NCM-{id}", QQ Music writes "QQ-{id}". Return "ncm:id"
+        /// or "qq:id" so the page knows which official provider can use it directly.
+        /// </summary>
+        private static string ReadSongId(GlobalSystemMediaTransportControlsSessionMediaProperties p)
+        {
+            try
+            {
+                var genres = p.Genres;
+                if (genres == null) return "";
+                foreach (var g in genres)
+                {
+                    string s = g as string ?? g?.ToString();
+                    if (s == null) continue;
+                    string tag = null;
+                    if (s.StartsWith("NCM-", StringComparison.OrdinalIgnoreCase)) tag = "ncm:";
+                    else if (s.StartsWith("QQ-", StringComparison.OrdinalIgnoreCase)) tag = "qq:";
+                    if (tag == null) continue;
+                    string id = s.Substring(4).Trim();
+                    bool digits = id.Length > 0;
+                    for (int i2 = 0; i2 < id.Length; i2++)
+                        if (id[i2] < '0' || id[i2] > '9') { digits = false; break; }
+                    if (digits) return tag + id;
+                }
+            }
+            catch { /* some players do not expose Genres at all */ }
+            return "";
+        }
     }
 }
