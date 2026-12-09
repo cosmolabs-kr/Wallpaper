@@ -270,7 +270,7 @@ namespace CosmoPlayer
                 while (!IsDisposed && clock.ElapsedMilliseconds < 200)
                 {
                     byte alpha = (byte)Math.Max(0, 255 - clock.ElapsedMilliseconds * 255 / 200);
-                    if (!SetLayeredWindowAttributes(Handle, 0, alpha, 2)) break;
+                    if (!Native.Layer(Handle, alpha)) break;
                     await Task.Delay(16);
                 }
                 if (IsDisposed) return;
@@ -284,7 +284,7 @@ namespace CosmoPlayer
         private async Task Freeze(Rectangle[] areas)
         {
             var missing = areas.Where(a => !covers.ContainsKey(a)).ToArray();
-            if (missing.Length == 0 || !pageReady || isPaused) return;
+            if (missing.Length == 0 || !pageReady || isPaused || Transparent) return;
             try
             {
                 using (var stream = new MemoryStream())
@@ -327,12 +327,12 @@ namespace CosmoPlayer
             while (!IsDisposed && clock.ElapsedMilliseconds < 320)
             {
                 byte opacity = (byte)Math.Max(0, 255 - clock.ElapsedMilliseconds * 255 / 320);
-                if (firstFrame) SetLayeredWindowAttributes(Handle, 0, (byte)(255 - opacity), 2);
+                if (firstFrame) Native.Layer(Handle, (byte)(255 - opacity));
                 foreach (var a in remove) SetLayeredWindowAttributes(covers[a].Handle, 0, opacity, 2);
                 await Task.Delay(16);
             }
             foreach (var a in remove) { covers[a].Dispose(); covers.Remove(a); }
-            if (firstFrame && !IsDisposed) SetLayeredWindowAttributes(Handle, 0, 255, 2);
+            if (firstFrame && !IsDisposed) Native.Layer(Handle, 255);
             firstFrame = false;
         }
 
@@ -360,7 +360,7 @@ namespace CosmoPlayer
                     if (!areas.All(covers.ContainsKey))
                     {
                         Native.ShowWindow(Handle, 0);
-                        SetLayeredWindowAttributes(Handle, 0, 0, 2);
+                        Native.Layer(Handle, 0);
                         firstFrame = true;
                     }
                     // Present the still frames before hiding Chromium, then close it
@@ -432,7 +432,7 @@ namespace CosmoPlayer
             catch (Exception ex)
             {
                 Log.Write("span playback failed: " + ex);
-                if (!IsDisposed) { fitTimer.Stop(); SetLayeredWindowAttributes(Handle, 0, 255, 2); ShowError(ex); }
+                if (!IsDisposed) { fitTimer.Stop(); Native.Layer(Handle, 255); ShowError(ex); }
             }
             finally { changing = false; }
         }

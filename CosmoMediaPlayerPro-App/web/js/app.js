@@ -792,6 +792,11 @@
       if (p.lyricssize) $('lyrics').style.setProperty('--ls', String(num(p.lyricssize, 100) / 100));
 
       // Options that exist only in the in-page settings panel.
+      if (p.bgoff) {
+        settings.bgOff = bool(p.bgoff);
+        document.documentElement.classList.toggle('bg-off', settings.bgOff);
+        if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage('transparent:' + (settings.bgOff ? 1 : 0));
+      }
       if (p.bgstyle) { settings.bgStyle = String(p.bgstyle.value); window.Flow.setStyle(settings.bgStyle); }
       if (p.bgscale) settings.bgScale = num(p.bgscale, 100) / 100;
       if (p.bgangle) settings.bgAngle = num(p.bgangle, 0);
@@ -854,7 +859,7 @@
     updateAudio(dt, now);
     var charMode = settings.bgMode === 'character' && hasChar;     // over the silk or over the user's picture
     // In character mode the silk still runs: it is the backdrop the picture fades into.
-    if (hasGL && !settings.bgImage) window.Flow.frame(dt, PREVIEW ? CALM : audio, settings);
+    if (hasGL && !settings.bgImage && !settings.bgOff) window.Flow.frame(dt, PREVIEW ? CALM : audio, settings);
     if (charMode) window.Character.frame(dt, audio, window.Analyzer.getBeat(now), { flow: settings.intensity, speed: settings.speed, bands: level });
     drawDust(dt, now / 1000);
     if (now - sizeCheck > 500) { sizeSpectrum(); placeInfo(); sizeCheck = now; }

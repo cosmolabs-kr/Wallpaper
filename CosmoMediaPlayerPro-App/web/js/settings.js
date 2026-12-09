@@ -18,6 +18,7 @@ window.CosmoSettings = (function () {
      t: b = switch, s = slider, c = choice, style = background cards, pal = palette chips,
         sw = accent swatches.  need: 'key' (must be on) or 'key=value'. */
   var DEF = {
+    bgoff: { t: 'b', d: false },
     bgstyle: { t: 'style', d: 'silk', o: ['silk', 'aurora', 'bloom', 'waves', 'nebula', 'gradient'] },
     flowintensity: { t: 's', d: 100, min: 0, max: 200, step: 5, u: '%' },
     flowspeed: { t: 's', d: 100, min: 0, max: 300, step: 5, u: '%' },
@@ -95,7 +96,7 @@ window.CosmoSettings = (function () {
   /* Tabs follow what is on the screen. A '#name' row is a line of small print. */
   var TABS = [
     { id: 'bg', subs: [
-      { id: 'style', rows: ['bgstyle', 'flowintensity', 'flowspeed', 'bgscale', 'bgangle', 'mouseinteract'] },
+      { id: 'style', rows: ['bgoff', 'bgstyle', 'flowintensity', 'flowspeed', 'bgscale', 'bgangle', 'mouseinteract'] },
       { id: 'color', rows: ['bgpalette', 'bghue', 'colormood', 'idletheme', 'fixedaccent', 'accentcolor'] },
       { id: 'fx', rows: ['bgbright', 'bgsat', 'bgcontrast', 'bgvignette', 'bggrain', 'particles', 'particleamount', 'particlespeed', 'quality'] },
       { id: 'image', rows: ['#image', 'bgdim', 'bgblur'] }
@@ -127,7 +128,7 @@ window.CosmoSettings = (function () {
       tab: { bg: 'Background', char: 'Character', player: 'Player', audio: 'Analyzer', lyrics: 'Lyrics', clock: 'Clock', general: 'General' },
       sub: { style: 'Style', color: 'Colors', fx: 'Effects', image: 'Image' },
       k: {
-        bgstyle: 'Background style', flowintensity: 'Motion', flowspeed: 'Speed', bgscale: 'Pattern size', bgangle: 'Direction', mouseinteract: 'Reacts to the mouse',
+        bgoff: 'No background (widget)', bgstyle: 'Background style', flowintensity: 'Motion', flowspeed: 'Speed', bgscale: 'Pattern size', bgangle: 'Direction', mouseinteract: 'Reacts to the mouse',
         bgpalette: 'Palette', bghue: 'Hue', colormood: 'Mood', idletheme: 'When nothing plays', fixedaccent: 'Fixed accent color', accentcolor: 'Accent color',
         bgbright: 'Brightness', bgsat: 'Saturation', bgcontrast: 'Contrast', bgvignette: 'Vignette', bggrain: 'Film grain', particles: 'Floating particles',
         particleamount: 'Particle amount', particlespeed: 'Particle speed', quality: 'Render quality', bgdim: 'Image dimming', bgblur: 'Image blur',
@@ -165,7 +166,7 @@ window.CosmoSettings = (function () {
       tab: { bg: 'Фон', char: 'Персонаж', player: 'Плеер', audio: 'Анализатор', lyrics: 'Текст песни', clock: 'Часы', general: 'Общие' },
       sub: { style: 'Стиль', color: 'Цвета', fx: 'Эффекты', image: 'Изображение' },
       k: {
-        bgstyle: 'Стиль фона', flowintensity: 'Сила движения', flowspeed: 'Скорость', bgscale: 'Размер узора', bgangle: 'Направление', mouseinteract: 'Реакция на мышь',
+        bgoff: 'Без фона (виджет)', bgstyle: 'Стиль фона', flowintensity: 'Сила движения', flowspeed: 'Скорость', bgscale: 'Размер узора', bgangle: 'Направление', mouseinteract: 'Реакция на мышь',
         bgpalette: 'Палитра', bghue: 'Оттенок', colormood: 'Цветовая тема', idletheme: 'При отсутствии музыки', fixedaccent: 'Фиксированный цвет акцента', accentcolor: 'Цвет акцента',
         bgbright: 'Яркость', bgsat: 'Насыщенность', bgcontrast: 'Контрастность', bgvignette: 'Виньетка', bggrain: 'Зернистость', particles: 'Парящие частицы',
         particleamount: 'Количество частиц', particlespeed: 'Скорость частиц', quality: 'Качество графики', bgdim: 'Затемнение', bgblur: 'Размытие',
@@ -203,7 +204,7 @@ window.CosmoSettings = (function () {
       tab: { bg: '배경', char: '캐릭터', player: '플레이어', audio: '분석', lyrics: '가사', clock: '시계', general: '일반' },
       sub: { style: '스타일', color: '색상', fx: '효과', image: '이미지' },
       k: {
-        bgstyle: '배경 스타일', flowintensity: '움직임 세기', flowspeed: '속도', bgscale: '무늬 크기', bgangle: '방향', mouseinteract: '마우스 반응',
+        bgoff: '배경 없음 (위젯)', bgstyle: '배경 스타일', flowintensity: '움직임 세기', flowspeed: '속도', bgscale: '무늬 크기', bgangle: '방향', mouseinteract: '마우스 반응',
         bgpalette: '색 팔레트', bghue: '색상(Hue)', colormood: '색 분위기', idletheme: '재생 중이 아닐 때', fixedaccent: '강조색 고정', accentcolor: '강조색',
         bgbright: '밝기', bgsat: '채도', bgcontrast: '대비', bgvignette: '비네트', bggrain: '필름 그레인', particles: '떠다니는 입자',
         particleamount: '입자 개수', particlespeed: '입자 속도', quality: '렌더 품질', bgdim: '이미지 어둡게', bgblur: '이미지 흐림',
@@ -241,7 +242,7 @@ window.CosmoSettings = (function () {
       tab: { bg: '背景', char: '角色', player: '播放器', audio: '分析', lyrics: '歌词', clock: '时钟', general: '通用' },
       sub: { style: '样式', color: '颜色', fx: '效果', image: '图片' },
       k: {
-        bgstyle: '背景样式', flowintensity: '动态强度', flowspeed: '速度', bgscale: '图案大小', bgangle: '方向', mouseinteract: '鼠标互动',
+        bgoff: '无背景（小组件）', bgstyle: '背景样式', flowintensity: '动态强度', flowspeed: '速度', bgscale: '图案大小', bgangle: '方向', mouseinteract: '鼠标互动',
         bgpalette: '调色板', bghue: '色相', colormood: '色彩氛围', idletheme: '无播放时', fixedaccent: '固定强调色', accentcolor: '强调色',
         bgbright: '亮度', bgsat: '饱和度', bgcontrast: '对比度', bgvignette: '暗角', bggrain: '胶片颗粒', particles: '漂浮粒子',
         particleamount: '粒子数量', particlespeed: '粒子速度', quality: '渲染画质', bgdim: '图片变暗', bgblur: '图片模糊',

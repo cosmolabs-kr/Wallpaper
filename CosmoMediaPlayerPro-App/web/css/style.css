@@ -38,6 +38,9 @@ body {
   display: block;
 }
 #dust { pointer-events: none; transition: opacity 1s; }
+/* Widget mode: nothing behind the player; the host makes the empty area see-through. */
+html.bg-off, html.bg-off body { background: transparent !important; }
+html.bg-off #bg, html.bg-off #bgImage, html.bg-off #dust { display: none; }
 body.no-dust #dust { opacity: 0; }
 
 #stage { position: fixed; inset: 0; pointer-events: none; }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
@@ -188,7 +189,7 @@ namespace CosmoPlayer
                 if (hostWindow != IntPtr.Zero) Bounds = new Rectangle(0, 0, 8, 8);
             }
 
-            web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+            web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = WebBack };
             errorLabel = new Label
             {
                 Dock = DockStyle.Fill, ForeColor = Color.FromArgb(200, 200, 205), BackColor = Color.Black,
@@ -245,6 +246,31 @@ namespace CosmoPlayer
                     return new Icon(stream, size);
             }
             catch { return SystemIcons.Application; }
+        }
+
+        // Widget mode ("No background"): the page draws no background; everything in the key colour
+        // is see-through, so what lies beneath (Wallpaper Engine, the desktop picture) shows.
+        public static bool Transparent;
+        public static readonly Color Key = Color.FromArgb(1, 2, 3);
+        private Color Back => Transparent ? Key : Color.Black;
+        // The browser view itself is see-through in widget mode; the form behind it is keyed out.
+        private Color WebBack => Transparent ? Color.Transparent : Color.Black;
+
+        private void SetTransparent(bool on)
+        {
+            if (on == Transparent) return;
+            Transparent = on;
+            Log.Write("transparent: " + on);
+            BackColor = Back;
+            if (web != null) web.DefaultBackgroundColor = WebBack;
+            long ex = Native.GetWindowLongPtr(Handle, -20).ToInt64();
+            if ((ex & 0x80000) == 0)
+            {
+                Native.SetWindowLongPtr(Handle, -20, new IntPtr(ex | 0x80000)); // WS_EX_LAYERED
+                Native.Layer(Handle, 255);
+            }
+            else Native.Layer(Handle, Native.LastAlpha);
+            if (on) foreach (var box in new List<Control>(covers.Values)) { covers.Clear(); box.Dispose(); }
         }
 
         public bool IsHosted => hostWindow != IntPtr.Zero;
@@ -477,7 +503,7 @@ namespace CosmoPlayer
                     // replace it before trying the next folder.
                     Controls.Remove(web);
                     try { web.Dispose(); } catch { }
-                    web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
+                    web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = WebBack };
                     Controls.Add(web);
                     web.SendToBack();
                     AttachWeb();
@@ -541,6 +567,7 @@ namespace CosmoPlayer
                 if (cmd == "pickimage") { BeginInvoke((Action)PickBackground); return; }
                 // Which displays the wallpaper covers, chosen in the settings panel.
                 if (cmd != null && cmd.StartsWith("span:")) { pendingCover = cmd; ApplyPendingCover(); return; }
+                if (cmd != null && cmd.StartsWith("transparent:")) { SetTransparent(cmd.EndsWith("1")); return; }
                 if (cmd != null && cmd.StartsWith("hit:")) { controlRects = cmd.Substring(4); desktopInput?.SetControls(controlRects); return; }
                 media?.Command(cmd);
             };

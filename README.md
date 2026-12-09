@@ -17,6 +17,7 @@ For Wallpaper Engine users there is also a separate web edition (no media button
 
 ## Changes
 
+- **App Edition 1.4.5** – no background (widget) option: only the player, lyrics and clock over the desktop picture or a Wallpaper Engine wallpaper
 - **App Edition 1.4.4** – Russian language; translated by [AMGewka](https://github.com/AMGewka)
 - **App Edition 1.4.3** – fixed: a thin vertical line that could still show along the character picture's left edge on some graphics cards
 - **App Edition 1.4.2** – automatic updates: a newer release is downloaded, checked against its checksum, installed and started; can be set to notify only or off

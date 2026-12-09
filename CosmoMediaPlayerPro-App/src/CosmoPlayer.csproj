@@ -13,7 +13,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Product>Cosmo Media Player Pro</Product>
-    <Version>1.4.4</Version>
+    <Version>1.4.5</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
