@@ -23,6 +23,11 @@
           feat: 'Featuring', isrc: 'ISRC', bpm: 'Ref. tempo', gain: 'ReplayGain',
           loading: 'Looking up…', notfound: 'Not found in the music catalogs', off: 'Online track info is off',
           types: { album: 'Album', single: 'Single', ep: 'EP', compile: 'Compilation' } },
+    ru: { playing: 'Сейчас играет', paused: 'На паузе', idle: 'Ожидание', nothing: 'Ничего не воспроизводится',
+          info: 'Информация о треке', date: 'Дата выпуска', genre: 'Жанр', track: 'Трек', type: 'Тип', label: 'Лейбл',
+          feat: 'При участии', isrc: 'ISRC', bpm: 'Справочный темп', gain: 'ReplayGain',
+          loading: 'Поиск…', notfound: 'Не найдено в музыкальных каталогах', off: 'Поиск информации о треке в интернете отключён',
+          types: { album: 'Альбом', single: 'Сингл', ep: 'Мини-альбом', compile: 'Сборник' } },
     ko: { playing: '재생 중', paused: '일시정지', idle: '대기 중', nothing: '재생 중인 음악이 없습니다',
           info: '곡 정보', date: '발매일', genre: '장르', track: '트랙', type: '형태', label: '레이블',
           feat: '참여', isrc: 'ISRC', bpm: '기준 템포', gain: '리플레이게인',
@@ -36,9 +41,9 @@
   };
   /* 'auto' follows the system language; anything not listed falls back to English. */
   function resolveLang(l) {
-    if (l === 'en' || l === 'ko' || l === 'zh') return l;
+    if (l === 'en' || l === 'ru' || l === 'ko' || l === 'zh') return l;
     var n = PREVIEW ? 'en' : (navigator.language || '').toLowerCase();
-    return n.indexOf('ko') === 0 ? 'ko' : n.indexOf('zh') === 0 ? 'zh' : 'en';
+    return n.indexOf('ru') === 0 ? 'ru' : n.indexOf('ko') === 0 ? 'ko' : n.indexOf('zh') === 0 ? 'zh' : 'en';
   }
   var T = STRINGS[resolveLang('auto')], curLang = resolveLang('auto');
 
@@ -646,11 +651,11 @@
   }
   setDateLocale(navigator.language);
 
-  /* Language of the few words on screen and of the date: 'auto' | 'en' | 'ko' | 'zh'. */
+  /* Language of the few words on screen and of the date: 'auto' | 'en' | 'ru' | 'ko' | 'zh'. */
   function setLanguage(l) {
     var lang = resolveLang(l);
     T = STRINGS[lang];
-    setDateLocale(l === 'auto' || !l ? navigator.language : { en: 'en-US', ko: 'ko-KR', zh: 'zh-CN' }[lang]);
+    setDateLocale(l === 'auto' || !l ? navigator.language : { en: 'en-US', ru: 'ru-RU', ko: 'ko-KR', zh: 'zh-CN' }[lang]);
     lastClock = '';
     renderStatus();
     if (!media.title) titleEl.textContent = T.nothing;
