@@ -23,7 +23,7 @@
           feat: 'Featuring', isrc: 'ISRC', bpm: 'Ref. tempo', gain: 'ReplayGain',
           loading: 'Looking up…', notfound: 'Not found in the music catalogs', off: 'Online track info is off',
           types: { album: 'Album', single: 'Single', ep: 'EP', compile: 'Compilation' } },
-    ru: { playing: 'Сейчас играет', paused: 'На паузе', idle: 'Ожидание', nothing: 'Ничего не воспроизводится',
+    ru: { playing: 'Сейчас играет', paused: 'На паузе', idle: 'Ожидание', nothing: 'Ничего не играет',
           info: 'Информация о треке', date: 'Дата выпуска', genre: 'Жанр', track: 'Трек', type: 'Тип', label: 'Лейбл',
           feat: 'При участии', isrc: 'ISRC', bpm: 'Справочный темп', gain: 'ReplayGain',
           loading: 'Поиск…', notfound: 'Не найдено в музыкальных каталогах', off: 'Поиск информации о треке в интернете отключён',

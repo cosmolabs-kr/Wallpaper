@@ -14,9 +14,13 @@ A media player wallpaper for Windows with **working media buttons**.
 - **Play / pause, next and previous buttons** that control the current player (Apple Music, Spotify, browsers – anything that shows up in the Windows media overlay)
 - **Real audio capture** from your output device: true frequency bands, plus the device name, sample rate and bit depth in the analyzer panel
 - Album-color animated backgrounds in six styles, glass card with vinyl deck, analyzer panel (stereo spectrum, spectrogram, loudness, tempo), karaoke-style synced lyrics, clock, online track info and an animated character
-- **Settings panel on the wallpaper itself** (gear at the top right of the card; Auto / English / 한국어 / 中文), with a chooser for your own background picture
+- **Settings panel on the wallpaper itself** (gear at the top right of the card; Auto / English / Русский / 한국어 / 中文), with a chooser for your own background picture
 
 The web edition of the same wallpaper (no media buttons) is on the Steam Workshop and runs inside Wallpaper Engine: <https://steamcommunity.com/sharedfiles/filedetails/?id=3839614863>
+
+## New in 1.4.4
+
+- **Russian.** The player and the settings panel are available in Russian (Settings → General → *Language*, or automatically on a Russian Windows). Translation by **[AMGewka](https://github.com/AMGewka)** ([pull request 3](https://github.com/cosmolabs-kr/Wallpaper/pull/3)). Thank you!
 
 ## New in 1.4.3
 
