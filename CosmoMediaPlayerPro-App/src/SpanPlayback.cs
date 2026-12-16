@@ -23,23 +23,24 @@ namespace CosmoPlayer
         private readonly Dictionary<string, Bitmap> frozen = new Dictionary<string, Bitmap>();
         private bool firstFrame = true;
         private static string RulesPath => Path.Combine(UserDir, "span-playback.txt");
-        /// <summary>A tray text in the Windows display language: English, Korean, Chinese or Spanish.</summary>
-        private static string LabelFor(string en, string ko, string zh, string es)
+        /// <summary>A tray text in the Windows display language: English, Korean, Chinese, Spanish or Russian.</summary>
+        private static string LabelFor(string en, string ko, string zh, string es, string ru)
         {
             switch (System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)
             {
                 case "ko": return ko;
                 case "zh": return zh;
                 case "es": return es;
+                case "ru": return ru;
                 default: return en;
             }
         }
 
         private string Caption(Playback mode) =>
-            mode == Playback.Stop ? LabelFor("Stop all", "모두 중지", "全部停止", "Detener todo") :
-            mode == Playback.PauseAll ? LabelFor("Pause all", "모두 일시정지", "全部暂停", "Pausar todo") :
-            mode == Playback.Pause ? LabelFor("Pause", "일시정지", "暂停", "Pausar") :
-            LabelFor("Keep running", "계속 실행", "继续运行", "Seguir animando");
+            mode == Playback.Stop ? LabelFor("Stop all", "모두 중지", "全部停止", "Detener todo", "Остановить всё") :
+            mode == Playback.PauseAll ? LabelFor("Pause all", "모두 일시정지", "全部暂停", "Pausar todo", "Приостановить всё") :
+            mode == Playback.Pause ? LabelFor("Pause", "일시정지", "暂停", "Pausar", "Приостановить") :
+            LabelFor("Keep running", "계속 실행", "继续运行", "Seguir animando", "Продолжать работу");
 
         // "Start with Windows": one value under the current user's Run key, nothing else.
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "CosmoMediaPlayerPro";
@@ -81,7 +82,8 @@ namespace CosmoPlayer
                     "Cosmo is running as your wallpaper. Right-click this icon for the pause rules, to start it with Windows, or to exit.",
                     "Cosmo가 배경화면으로 실행 중입니다. 이 아이콘을 우클릭하면 일시정지 규칙, Windows 시작 시 실행, 종료가 있습니다.",
                     "Cosmo 正在作为壁纸运行。右键单击此图标可设置暂停规则、开机启动或退出。",
-                    "Cosmo se está ejecutando como fondo de pantalla. Haz clic derecho en este icono para las reglas de pausa, iniciar con Windows o salir."),
+                    "Cosmo se está ejecutando como fondo de pantalla. Haz clic derecho en este icono para las reglas de pausa, iniciar con Windows o salir.",
+                    "Cosmo запущен в качестве обоев рабочего стола. Нажмите правой кнопкой мыши на этот значок, чтобы настроить правила приостановки, включить автозапуск вместе с Windows или выйти из приложения."),
                     ToolTipIcon.Info);
             }
             catch (Exception ex) { Log.Write("first-run hint: " + ex.Message); }
@@ -189,11 +191,11 @@ namespace CosmoPlayer
             catch (Exception ex) { Log.Write("reading playback rules: " + ex.Message); }
 
             // The last three entries stay; the rule groups above them are rebuilt each time the menu opens.
-            var autostart = new ToolStripMenuItem(LabelFor("Start with Windows", "Windows 시작 시 실행", "开机时启动", "Iniciar con Windows"));
+var autostart = new ToolStripMenuItem(LabelFor("Start with Windows", "Windows 시작 시 실행", "开机时启动", "Iniciar con Windows", "Запускать вместе с Windows"));
             autostart.Click += (s, e) => SetStartsWithWindows(!StartsWithWindows());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(autostart);
-            menu.Items.Add(LabelFor("Exit Cosmo", "Cosmo 종료", "退出 Cosmo", "Salir de Cosmo"), null, (s, e) => Close());
+            menu.Items.Add(LabelFor("Exit Cosmo", "Cosmo 종료", "退出 Cosmo", "Salir de Cosmo", "Выйти из Cosmo"), null, (s, e) => Close());
             menu.Opening += (s, e) =>
             {
                 autostart.Checked = StartsWithWindows();
@@ -201,9 +203,9 @@ namespace CosmoPlayer
                 foreach (int kind in new[] { 0, 1, 2 })
                 {
                     var group = new ToolStripMenuItem(
-                        kind == 2 ? LabelFor("Full screen · browsers and video", "전체 화면 · 브라우저와 영상", "全屏 · 浏览器和视频", "Pantalla completa · navegadores y video") :
-                        kind == 1 ? LabelFor("Full screen · games and other apps", "전체 화면 · 게임과 기타 앱", "全屏 · 游戏和其他应用", "Pantalla completa · juegos y otras apps") :
-                        LabelFor("Maximized window", "최대화된 창", "最大化窗口", "Ventana maximizada"));
+                        kind == 2 ? LabelFor("Full screen · browsers and video", "전체 화면 · 브라우저와 영상", "全屏 · 浏览器和视频", "Pantalla completa · navegadores y video", "Полноэкранный режим · браузеры и видео") :
+                        kind == 1 ? LabelFor("Full screen · games and other apps", "전체 화면 · 게임과 기타 앱", "全屏 · 游戏和其他应用", "Pantalla completa · juegos y otras apps", "Полноэкранный режим · игры и другие приложения") :
+                        LabelFor("Maximized window", "최대화된 창", "最大化窗口", "Ventana maximizada", "Развёрнутое окно"));
                     foreach (var screen in Screen.AllScreens)
                     {
                         var pair = Rules(screen);
