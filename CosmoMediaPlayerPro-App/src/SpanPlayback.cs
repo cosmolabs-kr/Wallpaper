@@ -191,7 +191,7 @@ namespace CosmoPlayer
             catch (Exception ex) { Log.Write("reading playback rules: " + ex.Message); }
 
             // The last three entries stay; the rule groups above them are rebuilt each time the menu opens.
-var autostart = new ToolStripMenuItem(LabelFor("Start with Windows", "Windows 시작 시 실행", "开机时启动", "Iniciar con Windows", "Запускать вместе с Windows"));
+            var autostart = new ToolStripMenuItem(LabelFor("Start with Windows", "Windows 시작 시 실행", "开机时启动", "Iniciar con Windows", "Запускать вместе с Windows"));
             autostart.Click += (s, e) => SetStartsWithWindows(!StartsWithWindows());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(autostart);

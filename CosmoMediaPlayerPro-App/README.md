@@ -18,6 +18,10 @@ A media player wallpaper for Windows with **working media buttons**.
 
 The web edition of the same wallpaper (no media buttons) is on the Steam Workshop and runs inside Wallpaper Engine: <https://steamcommunity.com/sharedfiles/filedetails/?id=3839614863>
 
+## New in 1.4.10
+
+- **Russian for the notification-area menu.** The Cosmo icon's right-click menu (pause rules, Start with Windows, Exit) and the first-run notice are now in Russian too, and the Russian wording of the settings and lyrics is refined. Translated by [AMGewka](https://github.com/AMGewka).
+
 ## New in 1.4.9
 
 - **Full lyrics panel.** When synced lyrics are found, a lyrics button (≡) appears on the card next to the *i*. It opens the whole song beside the card; the line being sung lights up. Scroll with the mouse wheel or the scrollbar; *Follow* keeps the current line in view.

@@ -167,15 +167,15 @@ window.CosmoSettings = (function () {
       tab: { bg: 'Фон', char: 'Персонаж', player: 'Плеер', audio: 'Анализатор', lyrics: 'Текст песни', clock: 'Часы', general: 'Общие' },
       sub: { style: 'Стиль', color: 'Цвета', fx: 'Эффекты', image: 'Изображение' },
       k: {
-        bgoff: 'Без фона (виджет)', bgstyle: 'Стиль фона', flowintensity: 'Интенсивность движения', flowspeed: 'Скорость', bgscale: 'Размер узора', bgangle: 'Направление', mouseinteract: 'Реакция на мышь',
+        bgoff: 'Без фона (виджет)', bgstyle: 'Стиль фона', flowintensity: 'Сила движения', flowspeed: 'Скорость', bgscale: 'Размер узора', bgangle: 'Направление', mouseinteract: 'Реакция на мышь',
         bgpalette: 'Палитра', bghue: 'Оттенок', colormood: 'Цветовая тема', idletheme: 'При отсутствии музыки', fixedaccent: 'Фиксированный акцентный цвет', accentcolor: 'Акцентный цвет',
-        bgbright: 'Яркость', bgsat: 'Насыщенность', bgcontrast: 'Контрастность', bgvignette: 'Виньетка', bggrain: 'Плёночная зернистость', particles: 'Парящие частицы',
-        particleamount: 'Количество частиц', particlespeed: 'Скорость частиц', quality: 'Качество рендеринга', bgdim: 'Затемнение изображения', bgblur: 'Размытие изображения',
-        character: 'Показывать персонажа', charwind: 'Сила ветра', charnod: 'Кивки в такт музыке', charlight: 'Подсветка в такт музыке', charblink: 'Моргание', chareq: 'Эквалайзер на наушниках',
+        bgbright: 'Яркость', bgsat: 'Насыщенность', bgcontrast: 'Контрастность', bgvignette: 'Виньетка', bggrain: 'Зернистость', particles: 'Парящие частицы',
+        particleamount: 'Количество частиц', particlespeed: 'Скорость частиц', quality: 'Качество графики', bgdim: 'Затемнение', bgblur: 'Размытие',
+        character: 'Показывать персонажа', charwind: 'Сила ветра', charnod: 'Кивки в такт музыке', charlight: 'Подсветка в такт', charblink: 'Моргание', chareq: 'Эквалайзер на наушниках',
         playerscale: 'Размер', playerx: 'Положение по X', playery: 'Положение по Y', playerstyle: 'Форма', showvinyl: 'Виниловая пластинка', showtimeline: 'Шкала воспроизведения',
-        glassblur: 'Размытие стекла', glassopacity: 'Непрозрачность стекла', hideidle: 'Скрывать при отсутствии музыки', hidepaused: 'Скрывать на паузе',
+        glassblur: 'Размытие стекла', glassopacity: 'Плотность стекла', hideidle: 'Скрывать при отсутствии музыки', hidepaused: 'Скрывать на паузе',
         showspectrum: 'Спектр на карточке', spectrumstyle: 'Стиль спектра', analyzer: 'Панель анализатора', analyzerlayout: 'Компоновка панели', audioreact: 'Реакция на звук', autogain: 'Автоматическое усиление',
-        lyrics: 'Режим караоке', lyricssize: 'Размер', lyricsx: 'Положение по X', lyricsy: 'Положение по Y', lyricsoffset: 'Смещение по времени',
+        lyrics: 'Режим караоке', lyricssize: 'Размер', lyricsx: 'Положение по X', lyricsy: 'Положение по Y', lyricsoffset: 'Сдвиг по времени',
         showclock: 'Показывать часы', clock24h: '24-часовой формат', clockdate: 'Дата', clocksize: 'Размер', clockx: 'Положение по X', clocky: 'Положение по Y', clockfont: 'Шрифт', clockglass: 'Стеклянная подложка',
         language: 'Язык', trackinfo: 'Информация о треке из интернета', hdcover: 'Обложка высокого качества', fpslimit: 'Частота кадров', uiscale: 'Масштаб настроек'
       },
@@ -188,7 +188,7 @@ window.CosmoSettings = (function () {
         'playerstyle:card': 'Карточка', 'playerstyle:compact': 'Компактный',
         'spectrumstyle:bars': 'Столбцы', 'spectrumstyle:mirror': 'Зеркальный', 'spectrumstyle:wave': 'Волна', 'spectrumstyle:dots': 'Точки',
         'analyzerlayout:full': 'Полный', 'analyzerlayout:simple': 'Упрощённый', 'analyzerlayout:spectrum': 'Спектр',
-        'clockfont:default': 'Тонкий', 'clockfont:rounded': 'Жирный', 'clockfont:condensed': 'Узкий', 'clockfont:mono': 'Моноширинный', 'clockfont:serif': 'С засечками',
+        'clockfont:default': 'Тонкий', 'clockfont:rounded': 'Жирный', 'clockfont:condensed': 'Узкий', 'clockfont:mono': 'Моно', 'clockfont:serif': 'Засечки',
         'language:auto': 'Авто', 'language:en': 'English', 'language:ru': 'Русский', 'language:ko': '한국어', 'language:zh': '中文',
         'fpslimit:0': 'Без ограничений', 'fpslimit:60': '60', 'fpslimit:30': '30'
       },
@@ -282,7 +282,7 @@ window.CosmoSettings = (function () {
   L.en.pick = 'Choose…'; L.en.clear = 'Clear'; L.en.update = 'Update available: ';
   L.en.note.imageApp = 'Your own picture replaces the animated background. The character can stand in front of it.';
   L.en.note.generalApp = 'Online track info asks iTunes and Deezer by title and artist; the update check asks github.com, and with Automatic a newer version is downloaded from the GitHub releases of this project and installed. These settings are kept on this PC.';
-  L.ru.k.bgimage = 'Фоновое изображение'; L.ru.k.updatemode = 'Обновления'; L.ru.o['updatemode:auto'] = 'Автоустановка'; L.ru.o['updatemode:notify'] = 'Только уведомления'; L.ru.o['updatemode:off'] = 'Отключено'; L.ru.updating = 'Обновление до версии ';
+  L.ru.k.bgimage = 'Фоновое изображение'; L.ru.k.updatemode = 'Обновления'; L.ru.o['updatemode:auto'] = 'Авто'; L.ru.o['updatemode:notify'] = 'Уведомлять'; L.ru.o['updatemode:off'] = 'Выкл.'; L.ru.updating = 'Обновление до версии ';
   L.ru.pick = 'Выбрать…'; L.ru.clear = 'Очистить'; L.ru.update = 'Доступно обновление: ';
   L.ru.note.imageApp = 'Ваше изображение заменяет анимированный фон. Персонаж может отображаться поверх него.';
   L.ru.note.generalApp = 'Информация о треке запрашивается в iTunes и Deezer по названию трека и имени исполнителя. Проверка обновлений выполняется через github.com. В режиме автоустановки новая версия автоматически загружается из раздела релизов проекта на GitHub и устанавливается. Настройки сохраняются на этом компьютере.';

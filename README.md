@@ -17,6 +17,7 @@ For Wallpaper Engine users there is also a separate web edition (no media button
 
 ## Changes
 
+- **App Edition 1.4.10** – Russian for the notification-area menu and first-run notice, refined Russian wording; translated by [AMGewka](https://github.com/AMGewka)
 - **App Edition 1.4.9** – full lyrics panel: the whole song beside the card, the current line lit, scrollable
 - **App Edition 1.4.6** – lyrics position X (move the lyrics left or right)
 - **App Edition 1.4.5** – no background (widget) option: only the player, lyrics and clock over the desktop picture or a Wallpaper Engine wallpaper
